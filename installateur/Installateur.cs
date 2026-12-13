@@ -1,0 +1,456 @@
+// Installateur du mod « Quiz des tâches » pour Among Us (Steam).
+// Compilé par le csc de .NET Framework 4 fourni avec Windows (C# 5 : pas d'interpolation ni de « ?. ») :
+// aucun runtime à installer chez le joueur. Voir construire.ps1.
+//
+// Ce qu'il fait :
+//   Installer   : trouve le jeu dans les bibliothèques Steam, vérifie sa version, pose BepInEx (embarqué,
+//                 licence LGPL jointe) si le jeu ne l'a pas déjà, puis le mod dans BepInEx\plugins.
+//   Désinstaller: retire le mod et sa config ; retire BepInEx seulement si c'est cet installateur qui l'a posé
+//                 (fichier témoin BepInEx\quiz-des-taches.txt), pour ne jamais casser les autres mods du joueur.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.IO.Compression;
+using System.Reflection;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Windows.Forms;
+using Microsoft.Win32;
+
+namespace QuizDesTaches
+{
+    static class Programme
+    {
+        public const string VersionDuMod = "0.5.3";
+        public const string VersionDuJeuVisee = "2026.12.1";
+
+        [STAThread]
+        static void Main(string[] args)
+        {
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+
+            // Relancé en administrateur pour une action précise : « --installer <dossier> --eleve » ou
+            // « --desinstaller <dossier> --eleve ». Ce processus-là ne se relance jamais (pas de boucle) et
+            // rend son résultat au parent par son code de sortie : 0 réussi, 1 annulé, 2 échec.
+            if (args.Length == 3 && args[2] == "--eleve" && (args[0] == "--installer" || args[0] == "--desinstaller"))
+            {
+                int code;
+                Actions.Executer(args[0] == "--installer", args[1], null, true, out code);
+                Environment.Exit(code);
+            }
+            Application.Run(new Fenetre());
+        }
+    }
+
+    static class Couleurs
+    {
+        public static readonly Color Nuit = Color.FromArgb(0x08, 0x08, 0x17);
+        public static readonly Color Surface = Color.FromArgb(0x11, 0x11, 0x26);
+        public static readonly Color Electrique = Color.FromArgb(0x25, 0x63, 0xeb);
+        public static readonly Color Cyan = Color.FromArgb(0x22, 0xd3, 0xee);
+        public static readonly Color Gris = Color.FromArgb(0x8b, 0x8b, 0xae);
+    }
+
+    class Fenetre : Form
+    {
+        readonly Label etat = new Label();
+        readonly Label dossierAffiche = new Label();
+        string dossierDuJeu;
+
+        public Fenetre()
+        {
+            Text = "Quiz des tâches — installateur";
+            ClientSize = new Size(560, 380);
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false;
+            StartPosition = FormStartPosition.CenterScreen;
+            BackColor = Couleurs.Nuit;
+            ForeColor = Color.White;
+            Font = new Font("Segoe UI", 10f);
+
+            var titre = new Label { Text = "Quiz des tâches", Font = new Font("Segoe UI", 20f, FontStyle.Bold), AutoSize = true, Location = new Point(28, 22) };
+            var sousTitre = new Label
+            {
+                Text = "Un mod pour Among Us : une question de culture générale à chaque tâche.",
+                ForeColor = Couleurs.Gris, AutoSize = false, Size = new Size(504, 24), Location = new Point(30, 66)
+            };
+
+            dossierAffiche.AutoSize = false;
+            dossierAffiche.Size = new Size(504, 40);
+            dossierAffiche.Location = new Point(30, 104);
+            dossierAffiche.ForeColor = Couleurs.Cyan;
+
+            var changer = new LinkLabel { Text = "Choisir un autre dossier du jeu…", AutoSize = true, Location = new Point(30, 146), LinkColor = Couleurs.Gris, ActiveLinkColor = Color.White };
+            changer.LinkClicked += delegate { ChoisirLeDossier(); };
+
+            var installer = Bouton("Installer", Couleurs.Electrique, new Point(30, 190));
+            installer.Size = new Size(240, 52);
+            installer.Font = new Font("Segoe UI", 13f, FontStyle.Bold);
+            installer.Click += delegate { Lancer(true); };
+
+            var desinstaller = Bouton("Désinstaller", Couleurs.Surface, new Point(290, 190));
+            desinstaller.Size = new Size(240, 52);
+            desinstaller.Click += delegate { Lancer(false); };
+
+            etat.AutoSize = false;
+            etat.Size = new Size(504, 64);
+            etat.Location = new Point(30, 256);
+
+            var mention = new Label
+            {
+                Text = "Mod non officiel et gratuit. This mod is not affiliated with Among Us or Innersloth LLC, and the content "
+                     + "contained therein is not endorsed or otherwise sponsored by Innersloth LLC. Inclut BepInEx (licence LGPL-2.1).",
+                ForeColor = Couleurs.Gris, Font = new Font("Segoe UI", 8f), AutoSize = false, Size = new Size(504, 48), Location = new Point(30, 324)
+            };
+
+            Controls.AddRange(new Control[] { titre, sousTitre, dossierAffiche, changer, installer, desinstaller, etat, mention });
+
+            dossierDuJeu = Jeu.Trouver();
+            AfficherLeDossier();
+        }
+
+        static Button Bouton(string texte, Color fond, Point position)
+        {
+            var b = new Button { Text = texte, Location = position, BackColor = fond, ForeColor = Color.White, FlatStyle = FlatStyle.Flat, Cursor = Cursors.Hand };
+            b.FlatAppearance.BorderColor = Couleurs.Electrique;
+            return b;
+        }
+
+        void AfficherLeDossier()
+        {
+            if (dossierDuJeu == null)
+            {
+                dossierAffiche.Text = "Among Us introuvable dans tes bibliothèques Steam.\nClique sur « Choisir un autre dossier du jeu ».";
+                dossierAffiche.ForeColor = Color.FromArgb(0xf4, 0x72, 0xb6);
+                return;
+            }
+            dossierAffiche.ForeColor = Couleurs.Cyan;
+            string version = Jeu.Version(dossierDuJeu);
+            dossierAffiche.Text = "Jeu trouvé : " + dossierDuJeu + "\nVersion : " + (version ?? "inconnue")
+                + (Installation.EstInstalle(dossierDuJeu) ? "   ·   mod déjà installé" : "");
+        }
+
+        void ChoisirLeDossier()
+        {
+            using (var choix = new FolderBrowserDialog { Description = "Choisis le dossier qui contient « Among Us.exe »" })
+            {
+                if (choix.ShowDialog(this) != DialogResult.OK) return;
+                if (!File.Exists(Path.Combine(choix.SelectedPath, "Among Us.exe")))
+                {
+                    MessageBox.Show(this, "Ce dossier ne contient pas « Among Us.exe ».", "Dossier du jeu", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+                dossierDuJeu = choix.SelectedPath;
+                AfficherLeDossier();
+            }
+        }
+
+        void Lancer(bool installer)
+        {
+            if (dossierDuJeu == null) { ChoisirLeDossier(); if (dossierDuJeu == null) return; }
+            Cursor = Cursors.WaitCursor;
+            etat.ForeColor = Color.White;
+            etat.Text = installer ? "Installation…" : "Désinstallation…";
+            Refresh();
+            int code;
+            try { etat.Text = Actions.Executer(installer, dossierDuJeu, this, false, out code); }
+            finally { Cursor = Cursors.Default; }
+            AfficherLeDossier();
+        }
+    }
+
+    static class Actions
+    {
+        // Renvoie le texte à afficher, et un code : 0 réussi, 1 annulé, 2 échec.
+        // owner nul = relancé en administrateur : le résultat s'affiche dans une boîte de dialogue.
+        public static string Executer(bool installer, string dossier, IWin32Window owner, bool dejaEleve, out int code)
+        {
+            string message;
+            code = 2;
+            try
+            {
+                if (Process.GetProcessesByName("Among Us").Length > 0)
+                    message = "Ferme Among Us, puis recommence.";
+                else if (!File.Exists(Path.Combine(dossier, "Among Us.exe")))
+                    message = "« Among Us.exe » est introuvable dans ce dossier.";
+                else if (!PeutEcrire(dossier))
+                    message = dejaEleve
+                        ? "Impossible d'écrire dans le dossier du jeu, même en administrateur (antivirus ? disque protégé ?)."
+                        : RelancerEnAdministrateur(installer, dossier, out code);
+                else
+                {
+                    var r = installer ? Installation.Installer(dossier, owner) : Installation.Desinstaller(dossier, owner);
+                    message = r.Message;
+                    code = r.Code;
+                }
+            }
+            catch (UnauthorizedAccessException)
+            {
+                message = "Un fichier du jeu est bloqué (antivirus, ou Steam qui met le jeu à jour). Ferme Steam et réessaie.";
+            }
+            catch (IOException)
+            {
+                message = "Un fichier du jeu est utilisé ou bloqué (antivirus, ou Steam qui met le jeu à jour). Ferme Steam et réessaie.";
+            }
+            catch (Exception e)
+            {
+                message = "Échec inattendu, à copier pour demander de l'aide : " + e.Message;
+            }
+            if (owner == null)
+                MessageBox.Show(message, "Quiz des tâches", MessageBoxButtons.OK, code == 2 ? MessageBoxIcon.Warning : MessageBoxIcon.Information);
+            return message;
+        }
+
+        static bool PeutEcrire(string dossier)
+        {
+            try
+            {
+                string essai = Path.Combine(dossier, ".essai-quiz-des-taches");
+                File.WriteAllText(essai, "");
+                File.Delete(essai);
+                return true;
+            }
+            catch (UnauthorizedAccessException) { return false; }
+            catch (IOException) { return false; }
+        }
+
+        static string RelancerEnAdministrateur(bool installer, string dossier, out int code)
+        {
+            var info = new ProcessStartInfo(Assembly.GetExecutingAssembly().Location)
+            {
+                Arguments = (installer ? "--installer" : "--desinstaller") + " \"" + dossier.TrimEnd('\\') + "\" --eleve",
+                Verb = "runas",
+                UseShellExecute = true
+            };
+            try
+            {
+                using (var p = Process.Start(info))
+                {
+                    if (p == null) { code = 2; return "Impossible de relancer l'installateur en administrateur."; }
+                    p.WaitForExit();
+                    code = p.ExitCode;
+                }
+                if (code == 0) return "Terminé (avec les droits administrateur : le jeu est dans un dossier protégé de Windows).";
+                if (code == 1) return "Annulé.";
+                return "Échec : voir le message affiché par la fenêtre administrateur.";
+            }
+            catch (System.ComponentModel.Win32Exception)
+            {
+                code = 1;
+                return "Annulé : Windows demande les droits administrateur pour écrire dans le dossier du jeu.";
+            }
+        }
+    }
+
+    static class Jeu
+    {
+        // Cherche « Among Us.exe » dans chaque bibliothèque Steam (registre + libraryfolders.vdf).
+        public static string Trouver()
+        {
+            var bibliotheques = new List<string>();
+            string steam = null;
+            try
+            {
+                using (var cle = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam"))
+                    if (cle != null) steam = cle.GetValue("SteamPath") as string;
+            }
+            catch (Exception) { }
+            if (string.IsNullOrEmpty(steam)) steam = @"C:\Program Files (x86)\Steam";
+            steam = steam.Replace('/', '\\');
+            bibliotheques.Add(steam);
+
+            string vdf = Path.Combine(steam, @"steamapps\libraryfolders.vdf");
+            if (File.Exists(vdf))
+                foreach (Match m in Regex.Matches(File.ReadAllText(vdf), "\"path\"\\s+\"([^\"]+)\""))
+                    bibliotheques.Add(m.Groups[1].Value.Replace(@"\\", @"\"));
+
+            foreach (var b in bibliotheques)
+            {
+                string dossier = Path.Combine(b, @"steamapps\common\Among Us");
+                if (File.Exists(Path.Combine(dossier, "Among Us.exe"))) return dossier;
+            }
+            return null;
+        }
+
+        // Le numéro de version du jeu est écrit en clair dans globalgamemanagers (ex. « 2026.12.1 ») ;
+        // on écarte celui de Unity (« 2022.3.44f1 »), qui finit par une lettre.
+        public static string Version(string dossier)
+        {
+            try
+            {
+                string f = Path.Combine(dossier, @"Among Us_Data\globalgamemanagers");
+                if (!File.Exists(f)) return null;
+                string texte = Encoding.ASCII.GetString(File.ReadAllBytes(f));
+                var m = Regex.Match(texte, @"(?<![0-9.])(20\d\d\.\d{1,2}\.\d{1,2})(?![0-9a-z.])");
+                return m.Success ? m.Groups[1].Value : null;
+            }
+            catch (Exception) { return null; }
+        }
+    }
+
+    class Resultat
+    {
+        public string Message;
+        public int Code; // 0 réussi, 1 annulé, 2 échec
+        public Resultat(string message, int code) { Message = message; Code = code; }
+    }
+
+    static class Installation
+    {
+        const string Temoin = @"BepInEx\quiz-des-taches.txt";
+        const string Dll = @"BepInEx\plugins\AmongQuiz.dll";
+        const string Config = @"BepInEx\config\fr.amongquiz.cfg";
+        // Ce que l'archive BepInEx pose à la racine du jeu : seuls ces noms sont retirés à la désinstallation.
+        static readonly string[] FichiersBepInEx = { "winhttp.dll", "doorstop_config.ini", ".doorstop_version", "changelog.txt" };
+        static readonly string[] DossiersBepInEx = { "BepInEx", "dotnet" };
+        // Fichiers que BepInEx et notre mod créent eux-mêmes : tout autre fichier dans ces dossiers = un autre mod.
+        static readonly string[] ConfigsConnues = { "BepInEx.cfg", "fr.amongquiz.cfg" };
+
+        public static bool EstInstalle(string dossier)
+        {
+            return File.Exists(Path.Combine(dossier, Dll));
+        }
+
+        static bool BepInExComplet(string dossier)
+        {
+            return File.Exists(Path.Combine(dossier, "winhttp.dll")) && Directory.Exists(Path.Combine(dossier, @"BepInEx\core"));
+        }
+
+        // Un des éléments que l'archive poserait existe déjà (BepInEx incomplet, autre chargeur de mods…).
+        static List<string> DejaPresents(string dossier)
+        {
+            var liste = new List<string>();
+            foreach (var f in FichiersBepInEx) if (File.Exists(Path.Combine(dossier, f))) liste.Add(f);
+            foreach (var d in DossiersBepInEx) if (Directory.Exists(Path.Combine(dossier, d))) liste.Add(d);
+            return liste;
+        }
+
+        // D'autres mods utilisent BepInEx : un plugin, un patcher ou une config qui ne sont pas les nôtres.
+        static bool AutresModsPresents(string dossier)
+        {
+            string plugins = Path.Combine(dossier, @"BepInEx\plugins");
+            if (Directory.Exists(plugins))
+                foreach (var f in Directory.GetFiles(plugins, "*", SearchOption.AllDirectories))
+                    if (!string.Equals(Path.GetFileName(f), "AmongQuiz.dll", StringComparison.OrdinalIgnoreCase)) return true;
+            string patchers = Path.Combine(dossier, @"BepInEx\patchers");
+            if (Directory.Exists(patchers) && Directory.GetFiles(patchers, "*", SearchOption.AllDirectories).Length > 0) return true;
+            string config = Path.Combine(dossier, @"BepInEx\config");
+            if (Directory.Exists(config))
+                foreach (var f in Directory.GetFiles(config, "*", SearchOption.AllDirectories))
+                    if (Array.IndexOf(ConfigsConnues, Path.GetFileName(f)) < 0) return true;
+            return false;
+        }
+
+        static bool TemoinDitOui(string dossier)
+        {
+            string temoin = Path.Combine(dossier, Temoin);
+            return File.Exists(temoin) && File.ReadAllText(temoin).Contains("bepinex_pose_par_installateur=oui");
+        }
+
+        static Stream Ressource(string nom)
+        {
+            var flux = Assembly.GetExecutingAssembly().GetManifestResourceStream(nom);
+            if (flux == null) throw new Exception("fichier « " + nom + " » absent de l'installateur");
+            return flux;
+        }
+
+        public static Resultat Installer(string dossier, IWin32Window owner)
+        {
+            string version = Jeu.Version(dossier);
+            if (version != null && version != Programme.VersionDuJeuVisee)
+            {
+                var r = MessageBox.Show(owner,
+                    "Ce mod a été fait pour Among Us " + Programme.VersionDuJeuVisee + ", ton jeu est en " + version
+                    + ".\nIl risque de ne pas marcher. Installer quand même ?",
+                    "Version du jeu", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                if (r != DialogResult.Yes) return new Resultat("Installation annulée.", 1);
+            }
+
+            bool bepinexParNous = TemoinDitOui(dossier);
+
+            if (!BepInExComplet(dossier))
+            {
+                // Jamais d'extraction par-dessus des fichiers qui ne sont pas les nôtres : on ne pourrait plus
+                // les distinguer à la désinstallation.
+                var presents = DejaPresents(dossier);
+                if (presents.Count > 0)
+                    return new Resultat(
+                        "Une installation incomplète de BepInEx ou d'un autre outil de mods est déjà dans le dossier du jeu ("
+                        + string.Join(", ", presents.ToArray()) + ").\nDans Steam : clic droit sur Among Us, Propriétés, "
+                        + "Fichiers installés, « Vérifier l'intégrité des fichiers ». Supprime ensuite ces éléments seulement s'ils ne servent à aucun autre mod, puis réessaie.", 2);
+
+                using (var flux = Ressource("bepinex.zip"))
+                using (var archive = new ZipArchive(flux, ZipArchiveMode.Read))
+                {
+                    string racine = Path.GetFullPath(dossier).TrimEnd('\\') + "\\";
+                    foreach (var entree in archive.Entries)
+                    {
+                        string cible = Path.GetFullPath(Path.Combine(dossier, entree.FullName));
+                        if (!cible.StartsWith(racine, StringComparison.OrdinalIgnoreCase)) continue; // jamais hors du dossier du jeu
+                        if (string.IsNullOrEmpty(entree.Name)) { Directory.CreateDirectory(cible); continue; }
+                        Directory.CreateDirectory(Path.GetDirectoryName(cible));
+                        entree.ExtractToFile(cible, false);
+                    }
+                }
+                using (var flux = Ressource("LICENCE-BepInEx.txt"))
+                using (var sortie = File.Create(Path.Combine(dossier, @"BepInEx\LICENCE-BepInEx.txt")))
+                    flux.CopyTo(sortie);
+                bepinexParNous = true;
+            }
+
+            Directory.CreateDirectory(Path.Combine(dossier, @"BepInEx\plugins"));
+            using (var flux = Ressource("AmongQuiz.dll"))
+            using (var sortie = File.Create(Path.Combine(dossier, Dll)))
+                flux.CopyTo(sortie);
+
+            File.WriteAllText(Path.Combine(dossier, Temoin),
+                "Installé par l'installateur « Quiz des tâches » " + Programme.VersionDuMod + "\r\n"
+                + "bepinex_pose_par_installateur=" + (bepinexParNous ? "oui" : "non") + "\r\n");
+
+            return new Resultat("Installé ! Lance Among Us depuis Steam.\nLe premier lancement prend 1 à 2 minutes (BepInEx se prépare) : c'est normal.", 0);
+        }
+
+        public static Resultat Desinstaller(string dossier, IWin32Window owner)
+        {
+            bool bepinexParNous = TemoinDitOui(dossier);
+            if (!EstInstalle(dossier) && !bepinexParNous) return new Resultat("Le mod n'est pas installé dans ce dossier.", 1);
+
+            bool autresMods = bepinexParNous && AutresModsPresents(dossier);
+            bool retirerBepInEx = bepinexParNous && !autresMods;
+
+            string quoi = retirerBepInEx
+                ? "Le mod et BepInEx (posé par cet installateur) vont être retirés : le jeu redevient comme à l'origine."
+                : autresMods
+                    ? "Le mod va être retiré. BepInEx est gardé : d'autres mods l'utilisent."
+                    : "Le mod va être retiré. BepInEx reste en place : il n'a pas été posé par cet installateur.";
+            if (MessageBox.Show(owner, quoi + "\n\nContinuer ?", "Désinstaller", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+                return new Resultat("Désinstallation annulée.", 1);
+
+            Supprimer(Path.Combine(dossier, Dll));
+            Supprimer(Path.Combine(dossier, Config));
+            Supprimer(Path.Combine(dossier, Temoin));
+
+            if (retirerBepInEx)
+            {
+                foreach (var f in FichiersBepInEx) Supprimer(Path.Combine(dossier, f));
+                foreach (var d in DossiersBepInEx)
+                {
+                    string chemin = Path.Combine(dossier, d);
+                    if (Directory.Exists(chemin)) Directory.Delete(chemin, true);
+                }
+                return new Resultat("Désinstallé : le mod et BepInEx sont retirés, le jeu est comme à l'origine.", 0);
+            }
+            return new Resultat(autresMods
+                ? "Désinstallé : le mod est retiré. BepInEx est gardé pour tes autres mods."
+                : "Désinstallé : le mod est retiré (BepInEx est resté en place).", 0);
+        }
+
+        static void Supprimer(string fichier)
+        {
+            if (File.Exists(fichier)) File.Delete(fichier);
+        }
+    }
+}

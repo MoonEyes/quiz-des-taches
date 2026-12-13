@@ -1,0 +1,56 @@
+# Quiz des tâches — mod gratuit pour Among Us
+
+Quand tu ouvres une tâche, une question de culture générale s'affiche à la place du mini-jeu.
+**Bonne réponse** : la tâche s'ouvre et se joue normalement. **Mauvaise réponse** ou temps écoulé : elle se ferme, réessaie plus tard.
+
+> This mod is not affiliated with Among Us or Innersloth LLC, and the content contained therein is not endorsed or otherwise sponsored by Innersloth LLC.
+
+## Installer (1 minute)
+
+1. Télécharge **`Installer-Quiz-des-taches.exe`** dans la [dernière version](../../releases/latest).
+2. Ferme Among Us.
+3. Double-clique sur l'installateur.
+   Si Windows affiche « Windows a protégé votre ordinateur » : clique sur **Informations complémentaires**, puis **Exécuter quand même** (l'installateur n'est pas signé).
+4. Clique sur **Installer**.
+5. Lance Among Us depuis Steam. Le premier lancement prend 1 à 2 minutes : c'est normal.
+
+**Désinstaller** : relance l'installateur et clique sur **Désinstaller**. Le jeu redevient comme à l'origine (si d'autres mods utilisent BepInEx, seul ce mod est retiré).
+
+## Où ça marche
+
+- Among Us **2026.12.1**, version **Steam** sur PC Windows. Une mise à jour du jeu peut casser le mod.
+- En partie locale, en Entraînement, ou dans un lobby privé **que tu as créé**. Le quiz ne s'active **jamais en partie publique**.
+- En ligne, seul le créateur du lobby privé a les questions.
+- Pas de question sur les sabotages, les portes, les caméras ni l'admin.
+
+## D'où viennent les questions
+
+Du site [Quiz Club](https://www.quiz-club.fr), par l'API publique de son mode solo, en invité : aucun compte, aucune donnée du joueur (le site voit l'adresse IP de l'appel, comme pour tout visiteur, et n'en garde qu'une empreinte pour limiter le débit). Le site garde la bonne réponse et décide du temps (30 s en général) ; il ne la rend qu'après ta réponse.
+Si le site ne répond pas en 4 s, le mod prend une de ses 12 questions de secours. S'il se tait pendant la vérification, la tâche se ferme sans pénalité.
+
+L'adresse se règle dans `BepInEx\config\fr.amongquiz.cfg` (clé `Adresse`, section `[Questions]`) ; vide = questions de secours seulement. Elle n'est jamais affichée en jeu.
+
+## Règles du projet
+
+1. Gratuit, sans aucune fonction payante.
+2. Aucune publicité dans le mod : ni lien, ni offre, ni prix affichés en jeu.
+3. L'avertissement ci-dessus, et le tampon de mod affiché en jeu (`ModManager.ShowModStamp()`), comme l'exige la [politique des mods d'Innersloth](https://innersloth.com/modpolicy.php).
+4. On distribue le mod seul (avec BepInEx), jamais le jeu.
+5. Le site d'où viennent les questions est nommé sur cette page, par transparence ; il n'est jamais affiché en jeu.
+6. Jamais en partie publique.
+
+## Pour les développeurs
+
+- Mod : C# net6.0, [BepInEx](https://github.com/BepInEx/BepInEx) 6.0.0-be.793 (Unity.IL2CPP, win-x64), sans Reactor. On compile contre les bibliothèques que BepInEx génère depuis le jeu installé (`BepInEx\interop`, après un premier lancement avec BepInEx) :
+  ```powershell
+  dotnet build src\AmongQuiz.csproj -c Release -p:GameDir="C:\chemin\vers\Among Us"
+  ```
+- Installateur : C# 5, compilé par le `csc` de .NET Framework 4 fourni avec Windows (aucun runtime à installer chez le joueur). Il embarque l'archive officielle `BepInEx-Unity.IL2CPP-win-x64-6.0.0-be.793+dbc82f0.zip` ([builds.bepinex.dev](https://builds.bepinex.dev/projects/bepinex_be)), à placer dans `installateur\externe\` sous le nom `BepInEx-Unity.IL2CPP-win-x64-6.0.0-be.793.zip` (SHA-256 `5B63D7D0E92A2448CCD13B738FF95FF1CC1026C6D718555D4DF8E6C824953AC4`, vérifié à la construction) :
+  ```powershell
+  .\installateur\construire.ps1
+  ```
+
+## Licences
+
+- Ce mod : [MIT](LICENSE).
+- BepInEx 6.0.0-be.793, inclus sans modification dans l'installateur : [LGPL-2.1](installateur/externe/LICENCE-BepInEx.txt). Source : https://github.com/BepInEx/BepInEx

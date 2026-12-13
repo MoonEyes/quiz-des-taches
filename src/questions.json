@@ -1,0 +1,14 @@
+[
+  { "q": "Quelle est la capitale de l'Australie ?", "choix": ["Sydney", "Canberra", "Melbourne", "Perth"], "bonne": 1 },
+  { "q": "Combien de côtés a un hexagone ?", "choix": ["5", "6", "7", "8"], "bonne": 1 },
+  { "q": "Quel est le symbole chimique de l'or ?", "choix": ["Ag", "Or", "Au", "Go"], "bonne": 2 },
+  { "q": "Quelle planète est surnommée la planète rouge ?", "choix": ["Vénus", "Jupiter", "Mercure", "Mars"], "bonne": 3 },
+  { "q": "En quelle année l'homme a-t-il marché sur la Lune pour la première fois ?", "choix": ["1965", "1969", "1972", "1959"], "bonne": 1 },
+  { "q": "Quel est le plus long fleuve de France ?", "choix": ["La Seine", "Le Rhône", "La Loire", "La Garonne"], "bonne": 2 },
+  { "q": "Combien de joueurs une équipe de football aligne-t-elle sur le terrain ?", "choix": ["9", "10", "11", "12"], "bonne": 2 },
+  { "q": "Quel animal est le plus grand mammifère du monde ?", "choix": ["L'éléphant d'Afrique", "La baleine bleue", "La girafe", "Le cachalot"], "bonne": 1 },
+  { "q": "Qui a peint « La Joconde » ?", "choix": ["Michel-Ange", "Raphaël", "Léonard de Vinci", "Botticelli"], "bonne": 2 },
+  { "q": "Quelle est la langue la plus parlée au Brésil ?", "choix": ["L'espagnol", "Le portugais", "Le brésilien", "L'anglais"], "bonne": 1 },
+  { "q": "Combien font 7 × 8 ?", "choix": ["54", "56", "58", "64"], "bonne": 1 },
+  { "q": "Quel gaz les plantes absorbent-elles pour la photosynthèse ?", "choix": ["L'oxygène", "L'azote", "Le dioxyde de carbone", "L'hydrogène"], "bonne": 2 }
+]
