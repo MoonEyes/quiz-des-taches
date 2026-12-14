@@ -20,7 +20,7 @@ Quand tu ouvres une tâche, une question de culture générale s'affiche à la p
 
 - Among Us **2026.12.1**, version **Steam** sur PC Windows. Une mise à jour du jeu peut casser le mod.
 - En partie locale, en Entraînement, ou dans un lobby privé **que tu as créé**. Le quiz ne s'active **jamais en partie publique**.
-- En ligne, il faut que le **créateur du lobby privé** ait le mod : il écrit dans le chat du lobby « [Quiz des tâches] Questions activées… » (à chaque arrivée d'un joueur), et tous les joueurs qui ont le mod ont alors les questions. Si le lobby passe en public, il écrit « Questions désactivées » et le quiz s'arrête pour tous. Si le créateur quitte la partie, le quiz s'arrête.
+- En ligne, **dans un lobby privé**, chaque joueur qui a le mod a les questions (l'hôte n'a pas besoin du mod). Un joueur entré par la liste des parties publiques n'a jamais le quiz. Le mod n'envoie rien aux autres joueurs.
 - Imposteurs : une question à chaque ouverture de la carte de sabotage. Bonne réponse : ils sabotent tant que la carte reste ouverte. Mauvaise : la carte se ferme.
 - Pas de question pour réparer un sabotage, ni sur les portes, les caméras ou l'admin.
 
