@@ -6,7 +6,7 @@
     <RootNamespace>AmongQuiz</RootNamespace>
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
-    <Version>0.5.3</Version>
+    <Version>0.6.0</Version>
     <GameDir Condition="'$(GameDir)' == ''">C:\Program Files (x86)\Steam\steamapps\common\Among Us</GameDir>
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
     <!-- Binaire reproductible : aucun chemin de la machine ni commit dans la DLL. -->

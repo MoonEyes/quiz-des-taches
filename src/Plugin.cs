@@ -18,7 +18,7 @@ using UnityEngine;
 
 namespace AmongQuiz;
 
-[BepInPlugin(Id, "Quiz des tâches", "0.5.3")]
+[BepInPlugin(Id, "Quiz des tâches", "0.6.0")]
 [BepInProcess("Among Us.exe")]
 public class Plugin : BasePlugin
 {
@@ -84,14 +84,49 @@ public static class QuandJeRejoinsUnePartie
         foreach (var nom in new[] { "CoJoinOnlinePublicGame", "CoJoinOnlineGameFromListing", "CoJoinOnlineGameFromCode", "CoJoinOnlineGameDirect" })
             foreach (var m in Createur.Methodes(nom)) yield return m;
     }
-    public static void Postfix() => Createur.JAiCreeLaPartie = false;
+    public static void Postfix() { Createur.JAiCreeLaPartie = false; SignalDeLHote.HoteQuiAutorise = -1; }
 }
 
 [HarmonyPatch]
 public static class QuandJeMeDeconnecte
 {
     public static IEnumerable<System.Reflection.MethodBase> TargetMethods() => Createur.Methodes("DisconnectInternal");
-    public static void Postfix() => Createur.JAiCreeLaPartie = false;
+    public static void Postfix() { Createur.JAiCreeLaPartie = false; SignalDeLHote.HoteQuiAutorise = -1; }
+}
+
+// Les invités ne savent pas de façon sûre si le lobby est public : c'est l'hôte créateur d'un lobby privé
+// qui le leur dit, par une ligne dans le chat (pas de message réseau maison, que l'anti-triche pourrait refuser).
+public static class SignalDeLHote
+{
+    public const string Active = "[Quiz des tâches] Questions activées pour les joueurs qui ont le mod.";
+    public const string Desactive = "[Quiz des tâches] Questions désactivées : la partie est publique.";
+    public static int HoteQuiAutorise = -1; // ClientId de l'hôte qui a annoncé un lobby privé ; -1 = personne
+}
+
+[HarmonyPatch(typeof(ChatController), nameof(ChatController.AddChat))]
+public static class EcouterLHote
+{
+    public static void Postfix(PlayerControl sourcePlayer, string chatText)
+    {
+        var client = AmongUsClient.Instance;
+        if (client == null || client.AmHost || sourcePlayer == null || sourcePlayer.OwnerId != client.HostId) return;
+        if (chatText == SignalDeLHote.Active) SignalDeLHote.HoteQuiAutorise = client.HostId;
+        else if (chatText == SignalDeLHote.Desactive) SignalDeLHote.HoteQuiAutorise = -1;
+    }
+}
+
+// Les boutons de la carte de sabotage (ButtonBehavior) lisent la souris eux-mêmes, hors PassiveButtonManager :
+// eux aussi attendent la réponse.
+[HarmonyPatch(typeof(ButtonBehavior), nameof(ButtonBehavior.Update))]
+public static class BloquerLesSabotagesSousLeQuiz
+{
+    public static bool Prefix() => !QuizOverlay.QuestionEnAttente();
+}
+
+[HarmonyPatch(typeof(ButtonBehavior), nameof(ButtonBehavior.ReceiveClick))]
+public static class BloquerLesSabotagesSousLeQuizAuClic
+{
+    public static bool Prefix() => !QuizOverlay.QuestionEnAttente();
 }
 
 public class Question
@@ -162,7 +197,7 @@ public static class SiteApi
     private static HttpClient CreerClient()
     {
         var h = new HttpClient { Timeout = TimeSpan.FromSeconds(6) };
-        h.DefaultRequestHeaders.UserAgent.ParseAdd("AmongQuiz/0.5");
+        h.DefaultRequestHeaders.UserAgent.ParseAdd("AmongQuiz/0.6");
         return h;
     }
 
@@ -269,19 +304,55 @@ public class QuizOverlay : MonoBehaviour
     private PlayerTask tacheSuivie;     // sa tâche, une fois trouvée
     private float ouvertA;              // quand il s'est ouvert
     private const float AttenteMaxDeLaTache = 1f; // la tâche peut n'être connue que quelques images plus tard
-    private readonly List<Minigame> jeuxGeles = new(); // conteneur + écran intérieur (tâches à étapes de l'Airship)
+    private readonly List<MonoBehaviour> jeuxGeles = new(); // conteneur + écran intérieur (Airship), ou carte de sabotage
+    private bool carteEnCours;          // la question en cours est celle de la carte de sabotage
+    private bool carteOuverteAvant;     // carte de sabotage ouverte à l'image précédente
     private readonly HashSet<(uint, int)> etapesReussies = new(); // (PlayerTask.Id, étape) : une question par étape, pas deux pour la même
     private static readonly ConcurrentQueue<Action> AuFilPrincipal = new(); // Unity ne se touche que sur son fil
     private const float DureeSiJuste = 1.2f, DureeSiFaux = 2.4f;
 
-    // Jamais en partie publique. En ligne, seul le créateur d'un lobby privé, qui connaît l'état
-    // public/privé de façon sûre, a le quiz.
+    // Jamais en partie publique. En ligne : le créateur d'un lobby privé, qui connaît l'état public/privé
+    // de façon sûre, et les invités à qui il l'a annoncé dans le chat, tant qu'il reste l'hôte.
     private static bool QuizAutorise()
     {
         var client = AmongUsClient.Instance;
         if (client == null) return false;
         if (client.NetworkMode == NetworkModes.LocalGame || client.NetworkMode == NetworkModes.FreePlay) return true;
-        return Createur.JAiCreeLaPartie && client.AmHost && !client.IsGamePublic;
+        if (Createur.JAiCreeLaPartie && client.AmHost && !client.IsGamePublic) return true;
+        return !client.AmHost && SignalDeLHote.HoteQuiAutorise >= 0 && client.HostId == SignalDeLHote.HoteQuiAutorise;
+    }
+
+    // Hôte créateur d'un lobby privé en ligne : annonce le quiz dans le chat du lobby, de nouveau à chaque
+    // arrivée (le chat n'est pas rejoué aux nouveaux), et le retire si le lobby devient public.
+    private bool annonce;
+    private int joueursAuLobby;
+    private float annoncerA = -1f;
+    private const float AttenteDuNouveauVenu = 2f; // le temps qu'il charge le lobby et son chat
+
+    private void AnnoncerAuxInvites()
+    {
+        var client = AmongUsClient.Instance;
+        var moi = PlayerControl.LocalPlayer;
+        if (client == null || moi == null || client.NetworkMode != NetworkModes.OnlineGame || !client.AmHost || !Createur.JAiCreeLaPartie)
+        {
+            annonce = false; joueursAuLobby = 0; annoncerA = -1f;
+            return;
+        }
+        if (client.IsGamePublic)
+        {
+            if (annonce) moi.RpcSendChat(SignalDeLHote.Desactive);
+            annonce = false; annoncerA = -1f;
+            return;
+        }
+        if (LobbyBehaviour.Instance == null) return; // en partie, le chat ne s'ouvre qu'en réunion : on annonce au lobby
+        int n = PlayerControl.AllPlayerControls.Count;
+        if ((!annonce || n > joueursAuLobby) && annoncerA < 0f) annoncerA = Time.time + AttenteDuNouveauVenu;
+        joueursAuLobby = n;
+        if (annoncerA >= 0f && Time.time >= annoncerA)
+        {
+            moi.RpcSendChat(SignalDeLHote.Active);
+            annonce = true; annoncerA = -1f;
+        }
     }
 
     // Tant que la question n'est pas tranchée, les boutons du jeu ne reçoivent rien.
@@ -325,7 +396,7 @@ public class QuizOverlay : MonoBehaviour
 
     // Plus d'Update : la tâche ne lit plus ni souris, ni clavier, ni manette. Son animation d'ouverture
     // (coroutine) continue : on ne touche pas à sa position.
-    private void Geler(Minigame jeu)
+    private void Geler(MonoBehaviour jeu)
     {
         if (jeu == null || jeuxGeles.Contains(jeu)) return;
         jeu.enabled = false;
@@ -380,7 +451,7 @@ public class QuizOverlay : MonoBehaviour
         }
         Degeler();
         question = null;
-        chargement = repondu = verification = connexionPerdue = false;
+        chargement = repondu = verification = connexionPerdue = carteEnCours = false;
         finQuestion = -1f;
         tour++;
     }
@@ -398,7 +469,7 @@ public class QuizOverlay : MonoBehaviour
         else finQuestion = -1f;
     }
 
-    private void DemanderUneQuestion(Minigame jeu)
+    private void DemanderUneQuestion(MonoBehaviour jeu)
     {
         Geler(jeu);
         if (!SiteApi.Actif) { DemarrerLocale(); return; }
@@ -425,6 +496,8 @@ public class QuizOverlay : MonoBehaviour
             try { action(); }
             catch (Exception e) { Plugin.Journal.LogError($"Quiz : {e.Message}"); }
         }
+
+        AnnoncerAuxInvites();
 
         // Le site tarde : au bout de 4 s, question locale (la réponse tardive sera ignorée grâce au tour).
         if (chargement && Time.time - debutChargement > AttenteMaxDuSite)
@@ -477,6 +550,20 @@ public class QuizOverlay : MonoBehaviour
             }
         }
 
+        // Imposteur : une question à chaque ouverture de la carte de sabotage. Juste : il sabote tant qu'elle
+        // reste ouverte. Faux : elle se ferme. Fermée pendant la question : la question part avec elle.
+        var carte = MapBehaviour.Instance;
+        bool carteDeSabotage = carte != null && carte.IsOpen && carte.infectedOverlay != null && carte.infectedOverlay.gameObject.activeSelf;
+        if (carteEnCours && !carteDeSabotage) Oublier();
+        if (carteDeSabotage && !carteOuverteAvant && question == null && !chargement && jeuSuivi == null
+            && QuizAutorise() && MeetingHud.Instance == null)
+        {
+            Plugin.Journal.LogInfo("Carte de sabotage ouverte : question");
+            DemanderUneQuestion(carte.infectedOverlay);
+            carteEnCours = true;
+        }
+        carteOuverteAvant = carteDeSabotage;
+
         actif = question != null || chargement;
 
         // Écran intérieur d'une tâche à étapes ouvert pendant la question : gelé lui aussi.
@@ -492,9 +579,13 @@ public class QuizOverlay : MonoBehaviour
         {
             if (Time.time < decideA) return;
             var tache = tacheSuivie;
-            bool ouvrir = juste;
+            bool ouvrir = juste, pourLaCarte = carteEnCours;
             Oublier();
-            if (ouvrir)
+            if (pourLaCarte)
+            {
+                if (!ouvrir && MapBehaviour.Instance != null) MapBehaviour.Instance.Close();
+            }
+            else if (ouvrir)
             {
                 if (tache != null) etapesReussies.Add(Etape(tache));
             }
@@ -738,10 +829,11 @@ public class QuizOverlay : MonoBehaviour
         }
         else
         {
-            string message = connexionPerdue ? "Site injoignable : la tâche se ferme, réessaie."
-                : juste ? "Bonne réponse ! La tâche s'ouvre."
-                : choix < 0 ? "Temps écoulé. La tâche se ferme, réessaie plus tard."
-                : "Raté. La tâche se ferme, réessaie plus tard.";
+            string quoi = carteEnCours ? "la carte" : "la tâche";
+            string message = connexionPerdue ? $"Site injoignable : {quoi} se ferme, réessaie."
+                : juste ? (carteEnCours ? "Bonne réponse ! Tu peux saboter." : "Bonne réponse ! La tâche s'ouvre.")
+                : choix < 0 ? $"Temps écoulé. {char.ToUpper(quoi[0])}{quoi[1..]} se ferme, réessaie plus tard."
+                : $"Raté. {char.ToUpper(quoi[0])}{quoi[1..]} se ferme, réessaie plus tard.";
             resultat.normal.textColor = juste ? Cyan : connexionPerdue ? Color.white : Rose;
             GUI.Label(new Rect(x + m, yb - 4, l - 2 * m, 28), message, resultat);
             // Minuterie : ce qui reste avant l'ouverture ou la fermeture de la tâche.
