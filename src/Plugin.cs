@@ -18,7 +18,7 @@ using UnityEngine;
 
 namespace AmongQuiz;
 
-[BepInPlugin(Id, "Quiz des tâches", "0.6.0")]
+[BepInPlugin(Id, "Quiz des tâches", "0.6.1")]
 [BepInProcess("Among Us.exe")]
 public class Plugin : BasePlugin
 {
@@ -54,11 +54,12 @@ public static class BloquerLesClicsSousLeQuiz
     public static bool Prefix() => !QuizOverlay.QuestionEnAttente();
 }
 
-// Règle 6 : en ligne, le quiz n'est permis qu'à celui qui a CRÉÉ la partie (pas à un invité devenu hôte
-// après le départ de l'hôte, dont la valeur « publique » n'est pas sûre).
+// Règle 6 : jamais en partie publique. Le créateur de la partie connaît l'état public/privé de façon sûre ;
+// un invité se fie à ce que son jeu en sait, et jamais s'il est entré par la liste des parties publiques.
 public static class Createur
 {
     public static bool JAiCreeLaPartie;
+    public static bool VenuParLaListePublique;
 
     public static IEnumerable<System.Reflection.MethodBase> Methodes(string nom)
     {
@@ -72,7 +73,7 @@ public static class Createur
 public static class QuandJeCreeUnePartie
 {
     public static IEnumerable<System.Reflection.MethodBase> TargetMethods() => Createur.Methodes("HostGame");
-    public static void Postfix() => Createur.JAiCreeLaPartie = true;
+    public static void Postfix() { Createur.JAiCreeLaPartie = true; Createur.VenuParLaListePublique = false; }
 }
 
 [HarmonyPatch]
@@ -84,35 +85,19 @@ public static class QuandJeRejoinsUnePartie
         foreach (var nom in new[] { "CoJoinOnlinePublicGame", "CoJoinOnlineGameFromListing", "CoJoinOnlineGameFromCode", "CoJoinOnlineGameDirect" })
             foreach (var m in Createur.Methodes(nom)) yield return m;
     }
-    public static void Postfix() { Createur.JAiCreeLaPartie = false; SignalDeLHote.HoteQuiAutorise = -1; }
+    public static void Postfix(System.Reflection.MethodBase __originalMethod)
+    {
+        Createur.JAiCreeLaPartie = false;
+        // Partie trouvée dans la liste publique : publique, quoi qu'en dise le jeu ensuite.
+        Createur.VenuParLaListePublique = __originalMethod.Name is "CoJoinOnlinePublicGame" or "CoJoinOnlineGameFromListing";
+    }
 }
 
 [HarmonyPatch]
 public static class QuandJeMeDeconnecte
 {
     public static IEnumerable<System.Reflection.MethodBase> TargetMethods() => Createur.Methodes("DisconnectInternal");
-    public static void Postfix() { Createur.JAiCreeLaPartie = false; SignalDeLHote.HoteQuiAutorise = -1; }
-}
-
-// Les invités ne savent pas de façon sûre si le lobby est public : c'est l'hôte créateur d'un lobby privé
-// qui le leur dit, par une ligne dans le chat (pas de message réseau maison, que l'anti-triche pourrait refuser).
-public static class SignalDeLHote
-{
-    public const string Active = "[Quiz des tâches] Questions activées pour les joueurs qui ont le mod.";
-    public const string Desactive = "[Quiz des tâches] Questions désactivées : la partie est publique.";
-    public static int HoteQuiAutorise = -1; // ClientId de l'hôte qui a annoncé un lobby privé ; -1 = personne
-}
-
-[HarmonyPatch(typeof(ChatController), nameof(ChatController.AddChat))]
-public static class EcouterLHote
-{
-    public static void Postfix(PlayerControl sourcePlayer, string chatText)
-    {
-        var client = AmongUsClient.Instance;
-        if (client == null || client.AmHost || sourcePlayer == null || sourcePlayer.OwnerId != client.HostId) return;
-        if (chatText == SignalDeLHote.Active) SignalDeLHote.HoteQuiAutorise = client.HostId;
-        else if (chatText == SignalDeLHote.Desactive) SignalDeLHote.HoteQuiAutorise = -1;
-    }
+    public static void Postfix() { Createur.JAiCreeLaPartie = false; Createur.VenuParLaListePublique = false; }
 }
 
 // Les boutons de la carte de sabotage (ButtonBehavior) lisent la souris eux-mêmes, hors PassiveButtonManager :
@@ -311,48 +296,17 @@ public class QuizOverlay : MonoBehaviour
     private static readonly ConcurrentQueue<Action> AuFilPrincipal = new(); // Unity ne se touche que sur son fil
     private const float DureeSiJuste = 1.2f, DureeSiFaux = 2.4f;
 
-    // Jamais en partie publique. En ligne : le créateur d'un lobby privé, qui connaît l'état public/privé
-    // de façon sûre, et les invités à qui il l'a annoncé dans le chat, tant qu'il reste l'hôte.
+    // Jamais en partie publique. En ligne : tout joueur dont le jeu voit le lobby privé, sauf un invité entré
+    // par la liste des parties publiques. Rien n'est envoyé aux autres joueurs (un message dans le chat
+    // faisait expulser l'hôte).
+    // shortcut: chez un invité, « privé » est ce que son jeu en sait, sans garantie ; si un cas public passe, prévoir une vérification par l'hôte.
     private static bool QuizAutorise()
     {
         var client = AmongUsClient.Instance;
         if (client == null) return false;
         if (client.NetworkMode == NetworkModes.LocalGame || client.NetworkMode == NetworkModes.FreePlay) return true;
-        if (Createur.JAiCreeLaPartie && client.AmHost && !client.IsGamePublic) return true;
-        return !client.AmHost && SignalDeLHote.HoteQuiAutorise >= 0 && client.HostId == SignalDeLHote.HoteQuiAutorise;
-    }
-
-    // Hôte créateur d'un lobby privé en ligne : annonce le quiz dans le chat du lobby, de nouveau à chaque
-    // arrivée (le chat n'est pas rejoué aux nouveaux), et le retire si le lobby devient public.
-    private bool annonce;
-    private int joueursAuLobby;
-    private float annoncerA = -1f;
-    private const float AttenteDuNouveauVenu = 2f; // le temps qu'il charge le lobby et son chat
-
-    private void AnnoncerAuxInvites()
-    {
-        var client = AmongUsClient.Instance;
-        var moi = PlayerControl.LocalPlayer;
-        if (client == null || moi == null || client.NetworkMode != NetworkModes.OnlineGame || !client.AmHost || !Createur.JAiCreeLaPartie)
-        {
-            annonce = false; joueursAuLobby = 0; annoncerA = -1f;
-            return;
-        }
-        if (client.IsGamePublic)
-        {
-            if (annonce) moi.RpcSendChat(SignalDeLHote.Desactive);
-            annonce = false; annoncerA = -1f;
-            return;
-        }
-        if (LobbyBehaviour.Instance == null) return; // en partie, le chat ne s'ouvre qu'en réunion : on annonce au lobby
-        int n = PlayerControl.AllPlayerControls.Count;
-        if ((!annonce || n > joueursAuLobby) && annoncerA < 0f) annoncerA = Time.time + AttenteDuNouveauVenu;
-        joueursAuLobby = n;
-        if (annoncerA >= 0f && Time.time >= annoncerA)
-        {
-            moi.RpcSendChat(SignalDeLHote.Active);
-            annonce = true; annoncerA = -1f;
-        }
+        if (client.IsGamePublic) return false;
+        return Createur.JAiCreeLaPartie ? client.AmHost : !Createur.VenuParLaListePublique;
     }
 
     // Tant que la question n'est pas tranchée, les boutons du jeu ne reçoivent rien.
@@ -496,8 +450,6 @@ public class QuizOverlay : MonoBehaviour
             try { action(); }
             catch (Exception e) { Plugin.Journal.LogError($"Quiz : {e.Message}"); }
         }
-
-        AnnoncerAuxInvites();
 
         // Le site tarde : au bout de 4 s, question locale (la réponse tardive sera ignorée grâce au tour).
         if (chargement && Time.time - debutChargement > AttenteMaxDuSite)
