@@ -1,4 +1,4 @@
-# Construit dist\Installer-Quiz-des-taches.exe avec le compilateur C# fourni par Windows (.NET Framework 4).
+﻿# Construit dist\Installer-Quiz-des-taches.exe avec le compilateur C# fourni par Windows (.NET Framework 4).
 # Aucun téléchargement : l'archive BepInEx officielle et sa licence sont dans installateur\externe,
 # le mod vient de la dernière compilation (src\bin\Release\net6.0\AmongQuiz.dll).
 $ErrorActionPreference = "Stop"

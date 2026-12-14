@@ -41,6 +41,13 @@ L'adresse se règle dans `BepInEx\config\fr.amongquiz.cfg` (clé `Adresse`, sect
 
 ## Pour les développeurs
 
+**Après un clone : double-clique sur `Installer.bat`** (Among Us fermé). Il fait tout, en sautant ce qui est déjà fait :
+trouve le jeu dans Steam, télécharge l'archive BepInEx (empreinte vérifiée), installe le SDK .NET 8 avec winget si besoin,
+pose BepInEx dans le jeu, le lance une fois pour générer `BepInEx\interop` puis le referme, compile et installe le mod,
+et construit `dist\Installer-Quiz-des-taches.exe`. Jeu ailleurs : `Installer.bat "D:\chemin\vers\Among Us"`.
+
+Le détail des étapes, à la main :
+
 - Mod : C# net6.0, [BepInEx](https://github.com/BepInEx/BepInEx) 6.0.0-be.793 (Unity.IL2CPP, win-x64), sans Reactor. On compile contre les bibliothèques que BepInEx génère depuis le jeu installé (`BepInEx\interop`, après un premier lancement avec BepInEx) :
   ```powershell
   dotnet build src\AmongQuiz.csproj -c Release -p:GameDir="C:\chemin\vers\Among Us"
