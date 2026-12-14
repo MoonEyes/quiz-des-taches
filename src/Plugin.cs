@@ -266,8 +266,11 @@ public class QuizOverlay : MonoBehaviour
     private float decideA, dureeAffichee, finQuestion = -1f, dureeQuestion, debutChargement;
     private const float AttenteMaxDuSite = 4f;
     private Minigame jeuSuivi;          // le mini-jeu ouvert que l'on surveille
+    private PlayerTask tacheSuivie;     // sa tâche, une fois trouvée
+    private float ouvertA;              // quand il s'est ouvert
+    private const float AttenteMaxDeLaTache = 1f; // la tâche peut n'être connue que quelques images plus tard
     private readonly List<Minigame> jeuxGeles = new(); // conteneur + écran intérieur (tâches à étapes de l'Airship)
-    private readonly HashSet<uint> tachesReussies = new(); // par PlayerTask.Id : une tâche à étapes ne redemande pas
+    private readonly HashSet<(uint, int)> etapesReussies = new(); // (PlayerTask.Id, étape) : une question par étape, pas deux pour la même
     private static readonly ConcurrentQueue<Action> AuFilPrincipal = new(); // Unity ne se touche que sur son fil
     private const float DureeSiJuste = 1.2f, DureeSiFaux = 2.4f;
 
@@ -290,14 +293,35 @@ public class QuizOverlay : MonoBehaviour
         return hud != null && hud.Chat != null && hud.Chat.IsOpenOrOpening;
     }
 
-    // Une tâche normale à soi : pas un sabotage, pas une porte, pas les caméras ni l'admin (MyTask nul).
-    private static bool EstUneTacheNormale(Minigame jeu)
+    // La tâche d'un mini-jeu : sur l'écran ouvert, sur son conteneur, sinon par la console utilisée
+    // (poubelles Airship/Fungle, guimauves : MyTask n'est pas toujours rempli là où on regarde).
+    private static PlayerTask TacheDe(Minigame racine, Minigame instance)
     {
-        var tache = jeu.MyTask;
+        var joueur = PlayerControl.LocalPlayer;
+        foreach (var m in new[] { instance, racine })
+        {
+            if (m == null) continue;
+            if (m.MyTask != null) return m.MyTask;
+            var console = m.Console;
+            if (console != null && joueur != null)
+            {
+                var t = console.FindTask(joueur);
+                if (t != null) return t;
+            }
+        }
+        return null;
+    }
+
+    // Une tâche normale à soi : pas un sabotage, pas une porte, pas les caméras ni l'admin (pas de tâche).
+    private static bool EstUneTacheNormale(PlayerTask tache)
+    {
         if (tache == null) return false;
         if (tache.TryCast<SabotageTask>() != null) return false;
         return tache.TryCast<NormalPlayerTask>() != null;
     }
+
+    // Tâche à plusieurs étapes (télécharger puis envoyer, carburant, ordures…) : chaque étape a sa question.
+    private static (uint, int) Etape(PlayerTask tache) => (tache.Id, tache.TryCast<NormalPlayerTask>()?.TaskStep ?? 0);
 
     // Plus d'Update : la tâche ne lit plus ni souris, ni clavier, ni manette. Son animation d'ouverture
     // (coroutine) continue : on ne touche pas à sa position.
@@ -411,7 +435,7 @@ public class QuizOverlay : MonoBehaviour
         }
 
         // Hors partie : on repart de zéro pour la prochaine.
-        if (ShipStatus.Instance == null) tachesReussies.Clear();
+        if (ShipStatus.Instance == null) etapesReussies.Clear();
 
         bool actif = question != null || chargement;
 
@@ -435,8 +459,22 @@ public class QuizOverlay : MonoBehaviour
         if (jeu != null && jeu != jeuSuivi && !SeFerme(jeu) && MeetingHud.Instance == null)
         {
             jeuSuivi = jeu;
-            if (QuizAutorise() && EstUneTacheNormale(jeu) && !tachesReussies.Contains(jeu.MyTask.Id))
-                DemanderUneQuestion(jeu);
+            tacheSuivie = null;
+            ouvertA = Time.time;
+        }
+
+        // Sa tâche : cherchée à chaque image tant qu'elle n'est pas trouvée (écran intérieur ouvert une image après
+        // le conteneur), puis une question si c'est une tâche normale dont cette étape n'est pas déjà réussie.
+        if (jeu != null && jeu == jeuSuivi && tacheSuivie == null && question == null && !chargement
+            && Time.time - ouvertA < AttenteMaxDeLaTache && !SeFerme(jeu) && MeetingHud.Instance == null)
+        {
+            tacheSuivie = TacheDe(jeu, instance);
+            if (tacheSuivie != null)
+            {
+                bool demander = QuizAutorise() && EstUneTacheNormale(tacheSuivie) && !etapesReussies.Contains(Etape(tacheSuivie));
+                Plugin.Journal.LogInfo($"Tâche ouverte : {tacheSuivie.TaskType} étape {Etape(tacheSuivie).Item2} ({jeu.GetIl2CppType().Name}) : {(demander ? "question" : "pas de question")}");
+                if (demander) DemanderUneQuestion(jeu);
+            }
         }
 
         actif = question != null || chargement;
@@ -453,12 +491,12 @@ public class QuizOverlay : MonoBehaviour
         if (repondu)
         {
             if (Time.time < decideA) return;
-            var tache = jeuSuivi != null ? jeuSuivi.MyTask : null;
+            var tache = tacheSuivie;
             bool ouvrir = juste;
             Oublier();
             if (ouvrir)
             {
-                if (tache != null) tachesReussies.Add(tache.Id);
+                if (tache != null) etapesReussies.Add(Etape(tache));
             }
             else if (jeuSuivi != null && !SeFerme(jeuSuivi))
             {
