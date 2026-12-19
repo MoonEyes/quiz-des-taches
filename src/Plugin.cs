@@ -25,10 +25,15 @@ public class Plugin : BasePlugin
     public const string Id = "fr.amongquiz";
     public Harmony Harmony { get; } = new(Id);
     public static ManualLogSource Journal;
+    // Arbitre du buzzer, null tant que le réglage Buzzer/Actif est à false (défaut). Seul l'hôte l'utilise.
+    public static ArbitreBuzzer Buzzer;
 
     public override void Load()
     {
         Journal = Log;
+        if (Config.Bind("Buzzer", "Actif", false,
+            "Manche collective avec buzzer, arbitrée par l'hôte (il doit avoir le mod). Désactivé par défaut : le transport réseau n'est pas encore branché.").Value)
+            Buzzer = new ArbitreBuzzer(() => Environment.TickCount64);
         SiteApi.Adresse = Config.Bind("Questions", "Adresse", "https://www.quiz-club.fr",
             "Site qui fournit les questions (API du mode solo, en invité). Vide = questions du mod seulement.").Value.Trim().TrimEnd('/');
         Questions.Charger();

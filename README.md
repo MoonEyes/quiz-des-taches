@@ -20,7 +20,7 @@ Quand tu ouvres une tâche, une question de culture générale s'affiche à la p
 
 - Among Us **2026.12.1**, version **Steam** sur PC Windows. Une mise à jour du jeu peut casser le mod.
 - En partie locale, en Entraînement, ou dans un lobby privé **que tu as créé**. Le quiz ne s'active **jamais en partie publique**.
-- En ligne, **dans un lobby privé**, chaque joueur qui a le mod a les questions (l'hôte n'a pas besoin du mod). Un joueur entré par la liste des parties publiques n'a jamais le quiz. Le mod n'envoie rien aux autres joueurs.
+- En ligne, **dans un lobby privé**, chaque joueur qui a le mod a les questions (l'hôte n'a pas besoin du mod, sauf pour la manche buzzer ci-dessous). Un joueur entré par la liste des parties publiques n'a jamais le quiz. Le mod n'envoie rien aux autres joueurs.
 - Imposteurs : une question à chaque ouverture de la carte de sabotage. Bonne réponse : ils sabotent tant que la carte reste ouverte. Mauvaise : la carte se ferme.
 - Pas de question pour réparer un sabotage, ni sur les portes, les caméras ou l'admin.
 
@@ -62,3 +62,7 @@ Le détail des étapes, à la main :
 
 - Ce mod : [MIT](LICENSE).
 - BepInEx 6.0.0-be.793, inclus sans modification dans l'installateur : [LGPL-2.1](installateur/externe/LICENCE-BepInEx.txt). Source : https://github.com/BepInEx/BepInEx
+
+## Buzzer (en cours, désactivé par défaut)
+
+Manche collective lancée par l'hôte, qui arbitre : le premier buzz verrouille les autres, son nom s'affiche à tous, le verrou tombe après sa réponse ou au bout de 10 secondes. **L'hôte doit avoir le mod** pour ce mode. Réglage `Buzzer` / `Actif` (faux par défaut) dans le fichier de configuration de BepInEx. Pour l'instant seule la logique d'arbitrage (`src/ArbitreBuzzer.cs`) existe, avec ses tests (`dotnet test tests`) ; l'envoi des messages entre joueurs et l'affichage ne sont pas encore branchés. Voir l'issue #6.
