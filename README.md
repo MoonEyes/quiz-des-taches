@@ -16,6 +16,8 @@ Quand tu ouvres une tâche, une question de culture générale s'affiche à la p
 
 **Désinstaller** : relance l'installateur et clique sur **Désinstaller**. Le jeu redevient comme à l'origine (si d'autres mods utilisent BepInEx, seul ce mod est retiré).
 
+**Mettre à jour** : si une version stable plus récente est disponible, le bouton **Voir la mise à jour** ouvre sa page GitHub officielle. Télécharge puis lance le nouvel installateur. La vérification est facultative et ne bloque pas l'installation hors ligne.
+
 ## Où ça marche
 
 - Among Us **2026.12.1**, version **Steam** sur PC Windows. Une mise à jour du jeu peut casser le mod.
@@ -65,4 +67,4 @@ Le détail des étapes, à la main :
 
 ## Buzzer (en cours, désactivé par défaut)
 
-Manche collective lancée par l'hôte, qui arbitre : le premier buzz verrouille les autres, son nom s'affiche à tous, le verrou tombe après sa réponse ou au bout de 10 secondes. **L'hôte doit avoir le mod** pour ce mode. Réglage `Buzzer` / `Actif` (faux par défaut) dans le fichier de configuration de BepInEx. Pour l'instant seule la logique d'arbitrage (`src/ArbitreBuzzer.cs`) existe, avec ses tests (`dotnet test tests`) ; l'envoi des messages entre joueurs et l'affichage ne sont pas encore branchés. Voir l'issue #6.
+Manche collective lancée par l'hôte, qui arbitre : le premier buzz verrouille les autres, son nom s'affiche à tous, le verrou tombe après sa réponse ou au bout de 10 secondes. **L'hôte doit avoir le mod** pour ce mode. Réglage `Buzzer` / `Actif` (faux par défaut) dans le fichier de configuration de BepInEx. Pour l'instant, la logique d'arbitrage et l'état d'affichage (`src/ArbitreBuzzer.cs`) existent, avec leurs tests (`dotnet test tests`) ; l'envoi des messages entre joueurs et l'interface en jeu ne sont pas encore branchés. Voir l'issue #6.

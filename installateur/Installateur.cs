@@ -24,7 +24,7 @@ namespace QuizDesTaches
 {
     static class Programme
     {
-        public const string VersionDuMod = "0.6.2";
+        public const string VersionDuMod = "0.6.3";
         public const string VersionDuJeuVisee = "2026.12.1";
 
         [STAThread]

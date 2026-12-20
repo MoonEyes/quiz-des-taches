@@ -10,6 +10,9 @@ namespace QuizDesTaches
 {
     static class VerificationFenetre
     {
+        static readonly Version VersionLocale = new Version(Programme.VersionDuMod);
+        static readonly string TagSuivant = "v" + new Version(VersionLocale.Major, VersionLocale.Minor, checked(VersionLocale.Build + 1)).ToString(3);
+
         static void Check(bool b, string m) { if (!b) throw new Exception(m); }
         static string Json(string tag)
         {
@@ -37,7 +40,7 @@ namespace QuizDesTaches
                 Check(fond != ui, nom + ": worker non asynchrone");
                 var b = f.Controls.OfType<Button>().Single(x => x.Text == "Voir la mise à jour");
                 Check(b.Visible == attendu, nom + ": visibilité");
-                var indication = f.Controls.OfType<Label>().SingleOrDefault(x => x.Text.StartsWith("v0.6.3 disponible"));
+                var indication = f.Controls.OfType<Label>().SingleOrDefault(x => x.Text.StartsWith(TagSuivant + " disponible"));
                 Check(attendu ? indication != null && indication.Visible : indication == null, nom + ": indication");
                 Check(f.Controls.OfType<Button>().Single(x => x.Text == "Installer").Enabled &&
                     f.Controls.OfType<Button>().Single(x => x.Text == "Désinstaller").Enabled, nom + ": UX bloquée");
@@ -53,9 +56,9 @@ namespace QuizDesTaches
             {
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
-                Cas("a jour", v => MiseAJour.TagDisponible(Json("v0.6.2"), v), false);
+                Cas("a jour", v => MiseAJour.TagDisponible(Json("v" + Programme.VersionDuMod), v), false);
                 Cas("hors ligne", v => { throw new WebException("offline fixture"); }, false);
-                Cas("nouvelle", v => MiseAJour.TagDisponible(Json("v0.6.3"), v), true);
+                Cas("nouvelle", v => MiseAJour.TagDisponible(Json(TagSuivant), v), true);
                 return 0;
             }
             catch (Exception e)
