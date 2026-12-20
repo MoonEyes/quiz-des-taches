@@ -62,8 +62,14 @@ namespace QuizDesTaches
         string tagMiseAJour;
         string dossierDuJeu;
 
-        public Fenetre()
+        readonly Func<string, string> chercherMiseAJour;
+        internal bool VerificationMiseAJourTerminee { get; private set; }
+
+        public Fenetre() : this(MiseAJour.Chercher, Jeu.Trouver) { }
+
+        internal Fenetre(Func<string, string> chercher, Func<string> trouverJeu)
         {
+            chercherMiseAJour = chercher;
             Text = "Quiz des tâches — installateur";
             ClientSize = new Size(560, 420);
             FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -119,7 +125,7 @@ namespace QuizDesTaches
 
             Controls.AddRange(new Control[] { titre, sousTitre, dossierAffiche, changer, installer, desinstaller, etat, miseAJour, indicationMiseAJour, mention });
 
-            dossierDuJeu = Jeu.Trouver();
+            dossierDuJeu = trouverJeu();
             AfficherLeDossier();
             Shown += delegate { VerifierMiseAJour(miseAJour, indicationMiseAJour); };
         }
@@ -129,11 +135,12 @@ namespace QuizDesTaches
             var verification = new BackgroundWorker();
             verification.DoWork += delegate(object sender, DoWorkEventArgs e)
             {
-                e.Result = MiseAJour.Chercher(Programme.VersionDuMod);
+                e.Result = chercherMiseAJour(Programme.VersionDuMod);
             };
             verification.RunWorkerCompleted += delegate(object sender, RunWorkerCompletedEventArgs e)
             {
                 verification.Dispose();
+                VerificationMiseAJourTerminee = true;
                 // Hors ligne, limitation GitHub, JSON invalide ou formulaire fermé : l’installateur reste utilisable.
                 if (IsDisposed || Disposing || e.Error != null || e.Cancelled) return;
                 tagMiseAJour = e.Result as string;
