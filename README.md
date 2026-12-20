@@ -27,9 +27,9 @@ Quand tu ouvres une tâche, une question de culture générale s'affiche à la p
 ## D'où viennent les questions
 
 Du site [Quiz Club](https://www.quiz-club.fr), par l'API publique de son mode solo, en invité : aucun compte, aucune donnée du joueur (le site voit l'adresse IP de l'appel, comme pour tout visiteur, et n'en garde qu'une empreinte pour limiter le débit). Le site garde la bonne réponse et décide du temps (30 s en général) ; il ne la rend qu'après ta réponse.
-Si le site ne répond pas en 4 s, le mod prend une de ses 12 questions de secours. S'il se tait pendant la vérification, la tâche se ferme sans pénalité.
+Si Quiz Club ne répond pas en 4 secondes ou renvoie une erreur, le mod indique que le site est indisponible et ferme la tâche sans la valider. Il ne propose pas de questions de secours. Si le site ne répond plus pendant la vérification, la tâche se ferme sans pénalité.
 
-L'adresse se règle dans `BepInEx\config\fr.amongquiz.cfg` (clé `Adresse`, section `[Questions]`) ; vide = questions de secours seulement. Elle n'est jamais affichée en jeu.
+L'adresse se règle dans `BepInEx\config\fr.amongquiz.cfg` (clé `Adresse`, section `[Questions]`) ; si l’adresse est vide, le quiz est indisponible. Elle n'est jamais affichée en jeu.
 
 ## Règles du projet
 
