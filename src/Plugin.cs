@@ -35,12 +35,11 @@ public class Plugin : BasePlugin
             "Manche collective avec buzzer, arbitrée par l'hôte (il doit avoir le mod). Désactivé par défaut : le transport réseau n'est pas encore branché.").Value)
             Buzzer = new ArbitreBuzzer(() => Environment.TickCount64);
         SiteApi.Adresse = Config.Bind("Questions", "Adresse", "https://www.quiz-club.fr",
-            "Site qui fournit les questions (API du mode solo, en invité). Vide = questions du mod seulement.").Value.Trim().TrimEnd('/');
-        Questions.Charger();
+            "Site qui fournit les questions (API du mode solo, en invité). Vide = quiz indisponible.").Value.Trim().TrimEnd('/');
         ClassInjector.RegisterTypeInIl2Cpp<QuizOverlay>();
         AddComponent<QuizOverlay>();
         Harmony.PatchAll();
-        Log.LogInfo($"Quiz des tâches chargé : questions {(SiteApi.Actif ? "du site" : "locales")}, {Questions.Toutes.Count} locales en repli.");
+        Log.LogInfo(SiteApi.Actif ? "Quiz des tâches chargé : questions Quiz Club." : "Quiz Club non configuré : quiz indisponible.");
     }
 }
 
@@ -290,6 +289,7 @@ public class QuizOverlay : MonoBehaviour
     private int tour;                   // invalide les réponses du site arrivées trop tard
     private float decideA, dureeAffichee, finQuestion = -1f, dureeQuestion, debutChargement;
     private const float AttenteMaxDuSite = 4f;
+    private float siteIndisponibleJusqua;
     private Minigame jeuSuivi;          // le mini-jeu ouvert que l'on surveille
     private PlayerTask tacheSuivie;     // sa tâche, une fois trouvée
     private float ouvertA;              // quand il s'est ouvert
@@ -428,24 +428,34 @@ public class QuizOverlay : MonoBehaviour
         else finQuestion = -1f;
     }
 
-    private void DemanderUneQuestion(MonoBehaviour jeu)
+    private void DemanderUneQuestion(MonoBehaviour jeu, bool pourLaCarte = false)
     {
+        carteEnCours = pourLaCarte;
+        siteIndisponibleJusqua = 0f;
+        if (!SiteApi.Actif) { QuizClubIndisponible(); return; }
         Geler(jeu);
-        if (!SiteApi.Actif) { DemarrerLocale(); return; }
         chargement = true;
         debutChargement = Time.time;
         EnArrierePlan(SiteApi.ProchaineQuestion(),
             q => { chargement = false; Demarrer(q); },
-            () => { chargement = false; DemarrerLocale(); },
+            QuizClubIndisponible,
             // Tâche quittée (ou chargement abandonné) avant l'arrivée : on clôt cette question au site.
             q => _ = SiteApi.Repondre(q.rang, -1).ContinueWith(_ => { }));
     }
 
-    private void DemarrerLocale()
+    private void QuizClubIndisponible()
     {
-        var q = Questions.Suivante();
-        if (q == null) { Oublier(); return; }
-        Demarrer(q);
+        bool pourLaCarte = carteEnCours;
+        Oublier(); // dégèle et invalide ce tour ; aucune étape n’est validée
+        siteIndisponibleJusqua = Time.unscaledTime + DureeSiFaux;
+        if (pourLaCarte)
+        {
+            if (MapBehaviour.Instance != null) MapBehaviour.Instance.Close();
+        }
+        else if (jeuSuivi != null && !SeFerme(jeuSuivi))
+        {
+            jeuSuivi.Close();
+        }
     }
 
     public void Update()
@@ -456,13 +466,8 @@ public class QuizOverlay : MonoBehaviour
             catch (Exception e) { Plugin.Journal.LogError($"Quiz : {e.Message}"); }
         }
 
-        // Le site tarde : au bout de 4 s, question locale (la réponse tardive sera ignorée grâce au tour).
-        if (chargement && Time.time - debutChargement > AttenteMaxDuSite)
-        {
-            tour++;
-            chargement = false;
-            DemarrerLocale();
-        }
+        // Le site tarde : on arrête le quiz, la réponse tardive appartient à un tour abandonné.
+        if (chargement && Time.time - debutChargement > AttenteMaxDuSite) QuizClubIndisponible();
 
         // Hors partie : on repart de zéro pour la prochaine.
         if (ShipStatus.Instance == null) etapesReussies.Clear();
@@ -516,8 +521,7 @@ public class QuizOverlay : MonoBehaviour
             && QuizAutorise() && MeetingHud.Instance == null)
         {
             Plugin.Journal.LogInfo("Carte de sabotage ouverte : question");
-            DemanderUneQuestion(carte.infectedOverlay);
-            carteEnCours = true;
+            DemanderUneQuestion(carte.infectedOverlay, pourLaCarte: true);
         }
         carteOuverteAvant = carteDeSabotage;
 
@@ -568,11 +572,6 @@ public class QuizOverlay : MonoBehaviour
         if (question == null || repondu) return;
         repondu = true;
         choix = i;
-        if (!question.duSite)
-        {
-            Trancher(i >= 0 && i == question.bonne);
-            return;
-        }
         verification = true;
         var q = question;
         EnArrierePlan(SiteApi.Repondre(q.rang, i),
@@ -718,7 +717,15 @@ public class QuizOverlay : MonoBehaviour
 
     public void OnGUI()
     {
-        if (question == null && !chargement) return;
+        if (question == null && !chargement)
+        {
+            if (Time.unscaledTime >= siteIndisponibleJusqua || MeetingHud.Instance != null || !QuizAutorise()) return;
+            CreerLesStyles();
+            float largeur = Mathf.Min(460f, Screen.width - 40f);
+            GUI.Label(new Rect((Screen.width - largeur) / 2f, 18f, largeur, 36f),
+                "Quiz Club indisponible. Réessaie.", aide);
+            return;
+        }
         CreerLesStyles();
 
         // Voile sur tout l'écran : la tâche gelée derrière ne se voit plus.
