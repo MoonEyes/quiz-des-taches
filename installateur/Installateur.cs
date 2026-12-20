@@ -9,6 +9,7 @@
 //                 (fichier témoin BepInEx\quiz-des-taches.txt), pour ne jamais casser les autres mods du joueur.
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -58,12 +59,13 @@ namespace QuizDesTaches
     {
         readonly Label etat = new Label();
         readonly Label dossierAffiche = new Label();
+        string tagMiseAJour;
         string dossierDuJeu;
 
         public Fenetre()
         {
             Text = "Quiz des tâches — installateur";
-            ClientSize = new Size(560, 380);
+            ClientSize = new Size(560, 420);
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
@@ -99,17 +101,66 @@ namespace QuizDesTaches
             etat.Size = new Size(504, 64);
             etat.Location = new Point(30, 256);
 
+            var miseAJour = Bouton("Voir la mise à jour", Couleurs.Surface, new Point(30, 316));
+            miseAJour.Size = new Size(165, 32);
+            miseAJour.Visible = false;
+            miseAJour.Click += delegate { OuvrirMiseAJour(); };
+            var indicationMiseAJour = new Label
+            {
+                Visible = false, AutoSize = true, ForeColor = Couleurs.Gris, Location = new Point(207, 323)
+            };
+
             var mention = new Label
             {
                 Text = "Mod non officiel et gratuit. This mod is not affiliated with Among Us or Innersloth LLC, and the content "
                      + "contained therein is not endorsed or otherwise sponsored by Innersloth LLC. Inclut BepInEx (licence LGPL-2.1).",
-                ForeColor = Couleurs.Gris, Font = new Font("Segoe UI", 8f), AutoSize = false, Size = new Size(504, 48), Location = new Point(30, 324)
+                ForeColor = Couleurs.Gris, Font = new Font("Segoe UI", 8f), AutoSize = false, Size = new Size(504, 48), Location = new Point(30, 364)
             };
 
-            Controls.AddRange(new Control[] { titre, sousTitre, dossierAffiche, changer, installer, desinstaller, etat, mention });
+            Controls.AddRange(new Control[] { titre, sousTitre, dossierAffiche, changer, installer, desinstaller, etat, miseAJour, indicationMiseAJour, mention });
 
             dossierDuJeu = Jeu.Trouver();
             AfficherLeDossier();
+            Shown += delegate { VerifierMiseAJour(miseAJour, indicationMiseAJour); };
+        }
+
+        void VerifierMiseAJour(Button bouton, Label indication)
+        {
+            var verification = new BackgroundWorker();
+            verification.DoWork += delegate(object sender, DoWorkEventArgs e)
+            {
+                e.Result = MiseAJour.Chercher(Programme.VersionDuMod);
+            };
+            verification.RunWorkerCompleted += delegate(object sender, RunWorkerCompletedEventArgs e)
+            {
+                verification.Dispose();
+                // Hors ligne, limitation GitHub, JSON invalide ou formulaire fermé : l’installateur reste utilisable.
+                if (IsDisposed || Disposing || e.Error != null || e.Cancelled) return;
+                tagMiseAJour = e.Result as string;
+                if (tagMiseAJour == null) return;
+                indication.Text = tagMiseAJour + " disponible · ouvre la page GitHub officielle";
+                indication.Visible = bouton.Visible = true;
+            };
+            verification.RunWorkerAsync();
+        }
+
+        void OuvrirMiseAJour()
+        {
+            string adresse = MiseAJour.PageOfficielle(tagMiseAJour);
+            if (adresse == null) return;
+            try
+            {
+                // Ouvre uniquement le navigateur : ni téléchargement, ni lancement du nouvel EXE.
+                using (Process.Start(new ProcessStartInfo(adresse) { UseShellExecute = true })) { }
+            }
+            catch (Win32Exception)
+            {
+                etat.Text = "Impossible d’ouvrir GitHub depuis l’installateur.";
+            }
+            catch (InvalidOperationException)
+            {
+                etat.Text = "Impossible d’ouvrir GitHub depuis l’installateur.";
+            }
         }
 
         static Button Bouton(string texte, Color fond, Point position)
