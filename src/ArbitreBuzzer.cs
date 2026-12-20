@@ -64,6 +64,24 @@ public sealed class ArbitreBuzzer
         }
     }
 
+    // Projection atomique pour l'affichage : ne consomme pas la transition observée par Tick().
+    public (bool Visible, bool Verrouille, bool BoutonActif, string Texte)
+        EtatAffichage(bool actif, string joueurId)
+    {
+        lock (verrou)
+        {
+            if (!actif || !mancheOuverte) return (false, false, false, null);
+
+            bool encoreVerrouille = gagnantId != null && horlogeMs() < finVerrouMs;
+            if (encoreVerrouille) return (true, true, false, $"{gagnantNom} a buzzé");
+
+            // À l'échéance, le dernier gagnant compte comme déjà passé sans modifier l'arbitre.
+            bool peutBuzzer = !string.IsNullOrEmpty(joueurId)
+                && joueurId != gagnantId && !dejaPasses.Contains(joueurId);
+            return (true, false, peutBuzzer, null);
+        }
+    }
+
     // Ouvre une manche : efface le verrou, la file et la liste des joueurs déjà passés.
     public void OuvrirManche(int numero)
     {
