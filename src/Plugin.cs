@@ -460,14 +460,14 @@ public class QuizOverlay : MonoBehaviour
 
     public void Update()
     {
+        // Invalider le tour expiré avant d'appliquer une réponse déjà en file sur cette image.
+        if (chargement && Time.time - debutChargement >= AttenteMaxDuSite) QuizClubIndisponible();
+
         while (AuFilPrincipal.TryDequeue(out var action))
         {
             try { action(); }
             catch (Exception e) { Plugin.Journal.LogError($"Quiz : {e.Message}"); }
         }
-
-        // Le site tarde : on arrête le quiz, la réponse tardive appartient à un tour abandonné.
-        if (chargement && Time.time - debutChargement > AttenteMaxDuSite) QuizClubIndisponible();
 
         // Hors partie : on repart de zéro pour la prochaine.
         if (ShipStatus.Instance == null) etapesReussies.Clear();
