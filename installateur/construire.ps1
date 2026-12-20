@@ -19,9 +19,9 @@ New-Item -ItemType Directory -Force $dist | Out-Null
 $sortie = Join-Path $dist "Installer-Quiz-des-taches.exe"
 
 & $csc /nologo /codepage:65001 /optimize+ /target:winexe /platform:anycpu "/out:$sortie" `
-    /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll `
+    /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll /r:System.Drawing.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll `
     "/resource:$zip,bepinex.zip" "/resource:$licence,LICENCE-BepInEx.txt" "/resource:$mod,AmongQuiz.dll" `
-    (Join-Path $ici "Installateur.cs")
+    (Join-Path $ici "Installateur.cs") (Join-Path $ici "MiseAJour.cs")
 if ($LASTEXITCODE -ne 0) { throw "La compilation a échoué." }
 
 $taille = [math]::Round((Get-Item $sortie).Length / 1MB, 1)
