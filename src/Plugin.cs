@@ -18,7 +18,7 @@ using UnityEngine;
 
 namespace AmongQuiz;
 
-[BepInPlugin(Id, "Quiz des tâches", "0.6.2")]
+[BepInPlugin(Id, "Quiz des tâches", "0.6.3")]
 [BepInProcess("Among Us.exe")]
 public class Plugin : BasePlugin
 {
