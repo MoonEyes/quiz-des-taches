@@ -485,6 +485,12 @@ namespace QuizDesTaches
                 bepinexParNous = true;
             }
 
+            // Un BepInEx 5 (Mono) passe pour complet mais ne charge pas ce mod : ne rien annoncer de faux.
+            if (!File.Exists(Path.Combine(dossier, "BepInEx/core/BepInEx.Unity.IL2CPP.dll")))
+                return new Resultat(
+                    "Le BepInEx déjà présent dans le jeu ne peut pas charger ce mod (il faut BepInEx 6 IL2CPP).\n"
+                    + "Le mod n'a pas été installé et rien n'a été modifié.", 2);
+
             Directory.CreateDirectory(Path.Combine(dossier, @"BepInEx/plugins"));
             using (var flux = Ressource("AmongQuiz.dll"))
             using (var sortie = File.Create(Path.Combine(dossier, Dll)))
