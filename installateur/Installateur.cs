@@ -413,6 +413,21 @@ namespace QuizDesTaches
             return File.Exists(temoin) && File.ReadAllText(temoin).Contains("bepinex_pose_par_installateur=oui");
         }
 
+        // La pose de BepInEx a commencé mais pas fini : ses fichiers sont les nôtres, on peut les réécrire.
+        static bool PoseInterrompue(string dossier)
+        {
+            string temoin = Path.Combine(dossier, Temoin);
+            return File.Exists(temoin) && File.ReadAllText(temoin).Contains("pose=en_cours");
+        }
+
+        static void EcrireTemoin(string dossier, bool bepinexParNous, bool enCours)
+        {
+            File.WriteAllText(Path.Combine(dossier, Temoin),
+                "Installé par l'installateur « Quiz des tâches » " + Programme.VersionDuMod + "\r\n"
+                + "bepinex_pose_par_installateur=" + (bepinexParNous ? "oui" : "non") + "\r\n"
+                + (enCours ? "pose=en_cours\r\n" : ""));
+        }
+
         static Stream Ressource(string nom)
         {
             var flux = Assembly.GetExecutingAssembly().GetManifestResourceStream(nom);
@@ -434,16 +449,22 @@ namespace QuizDesTaches
 
             bool bepinexParNous = TemoinDitOui(dossier);
 
-            if (!BepInExComplet(dossier))
+            bool interrompue = PoseInterrompue(dossier);
+
+            if (interrompue || !BepInExComplet(dossier))
             {
                 // Jamais d'extraction par-dessus des fichiers qui ne sont pas les nôtres : on ne pourrait plus
                 // les distinguer à la désinstallation.
                 var presents = DejaPresents(dossier);
-                if (presents.Count > 0)
+                if (!interrompue && presents.Count > 0)
                     return new Resultat(
                         "Une installation incomplète de BepInEx ou d'un autre outil de mods est déjà dans le dossier du jeu ("
                         + string.Join(", ", presents.ToArray()) + ").\nDans Steam : clic droit sur Among Us, Propriétés, "
                         + "Fichiers installés, « Vérifier l'intégrité des fichiers ». Supprime ensuite ces éléments seulement s'ils ne servent à aucun autre mod, puis réessaie.", 2);
+
+                // Témoin écrit avant le premier fichier : une pose coupée se reprend et se désinstalle.
+                Directory.CreateDirectory(Path.Combine(dossier, "BepInEx"));
+                EcrireTemoin(dossier, true, true);
 
                 using (var flux = Ressource("bepinex.zip"))
                 using (var archive = new ZipArchive(flux, ZipArchiveMode.Read))
@@ -455,7 +476,7 @@ namespace QuizDesTaches
                         if (!cible.StartsWith(racine, StringComparison.OrdinalIgnoreCase)) continue; // jamais hors du dossier du jeu
                         if (string.IsNullOrEmpty(entree.Name)) { Directory.CreateDirectory(cible); continue; }
                         Directory.CreateDirectory(Path.GetDirectoryName(cible));
-                        entree.ExtractToFile(cible, false);
+                        entree.ExtractToFile(cible, interrompue);
                     }
                 }
                 using (var flux = Ressource("LICENCE-BepInEx.txt"))
@@ -469,9 +490,7 @@ namespace QuizDesTaches
             using (var sortie = File.Create(Path.Combine(dossier, Dll)))
                 flux.CopyTo(sortie);
 
-            File.WriteAllText(Path.Combine(dossier, Temoin),
-                "Installé par l'installateur « Quiz des tâches » " + Programme.VersionDuMod + "\r\n"
-                + "bepinex_pose_par_installateur=" + (bepinexParNous ? "oui" : "non") + "\r\n");
+            EcrireTemoin(dossier, bepinexParNous, false);
 
             return new Resultat("Installé ! Lance Among Us depuis Steam.\nLe premier lancement prend 1 à 2 minutes (BepInEx se prépare) : c'est normal.", 0);
         }
