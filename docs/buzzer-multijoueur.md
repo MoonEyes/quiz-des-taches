@@ -17,7 +17,7 @@ Les numéros de ligne sont ceux de `src/Plugin.cs` à la révision `5711140` (0.
 
 ## 1. Ce qui existe dans le jeu aujourd'hui
 
-- **Aucun buzzer visible, aucune manche collective.** `src/Plugin.cs` ne contient que le réglage et la création de l'arbitre. Chaque joueur reçoit sa propre question quand il ouvre une tâche (`src/Plugin.cs:484-501`) ou la carte de sabotage (`src/Plugin.cs:510-516`), tirée dans sa partie solo personnelle (jeton unique par processus, `src/Plugin.cs:180`).
+- **Aucun buzzer visible, aucune manche collective.** Pour le buzzer, `src/Plugin.cs` ne contient que le réglage et la création de l'arbitre. Chaque joueur reçoit sa propre question quand il ouvre une tâche (`src/Plugin.cs:484-501`) ou la carte de sabotage (`src/Plugin.cs:510-516`), tirée dans sa partie solo personnelle (jeton unique par processus, `src/Plugin.cs:180`).
 - **Aucun message réseau entre joueurs.** Le seul trafic du mod est du HTTPS vers le site des questions (`POST /api/solo`, `GET /api/solo/<jeton>`, `POST /api/solo/<jeton>/repondre`, `src/Plugin.cs:194,210,256`). Le code dit qu'il n'envoie rien aux autres joueurs (`src/Plugin.cs:299-301`) et le README aussi ; un message dans le chat a déjà fait expulser l'hôte.
 - **Le mod n'est pas requis chez l'hôte pour les questions individuelles.** Il l'est pour la manche buzzer, que l'hôte arbitre (décision du 18/12, reprise dans le README).
 - **Qui est l'hôte** : `AmongUsClient.Instance.AmHost` et `Createur.JAiCreeLaPartie` (`src/Plugin.cs:59-101, 303-310`).
@@ -70,4 +70,3 @@ La logique est vérifiée hors du jeu par `dotnet test tests`. À l'écran et en
 
 - **18/12/2026** : le buzzer est une manche collective lancée par l'hôte, qui arbitre. L'hôte doit donc avoir le mod.
 - **20/12/2026** : les messages passent par le canal du jeu, sans relais réseau Quiz Club. Les questions viennent toujours du site.
-- **20/12/2026** : aucun identifiant RPC inventé, aucun message envoyé aux serveurs officiels.
