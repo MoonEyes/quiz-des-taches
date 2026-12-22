@@ -9,6 +9,7 @@
   <!-- Seule la logique pure est testée : aucune référence au jeu ni à BepInEx. -->
   <ItemGroup>
     <Compile Include="..\src\ArbitreBuzzer.cs" Link="ArbitreBuzzer.cs" />
+    <Compile Include="..\src\MessagesBuzzer.cs" Link="MessagesBuzzer.cs" />
   </ItemGroup>
 
   <ItemGroup>
