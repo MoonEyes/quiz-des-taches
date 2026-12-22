@@ -42,6 +42,28 @@ public class ArbitreBuzzerAffichageTests
     }
 
     [Fact]
+    public void MancheComplete_AliceLaissePasserSonTour_BobPrendLaMain()
+    {
+        long maintenant = 1000;
+        var a = new ArbitreBuzzer(() => maintenant);
+        a.OuvrirManche(1);
+
+        Assert.Equal(ResultatBuzz.Gagne, a.Buzz("A", "Alice", 1));
+        maintenant += 100;
+        Assert.Equal(ResultatBuzz.Verrouille, a.Buzz("B", "Bob", 1));
+        Assert.Equal((true, true, false, "Alice a buzzé"), a.EtatAffichage(true, "A"));
+        Assert.Equal((true, true, false, "Alice a buzzé"), a.EtatAffichage(true, "B"));
+        Assert.False(a.Repondre("B", 1));
+        Assert.Equal("A", a.GagnantId);
+
+        maintenant = 11000; // 10 s après le buzz d'Alice
+        Assert.Equal(ResultatBuzz.DejaPasse, a.Buzz("A", "Alice", 1));
+        Assert.Equal(ResultatBuzz.Gagne, a.Buzz("B", "Bob", 1));
+        Assert.Equal((true, true, false, "Bob a buzzé"), a.EtatAffichage(true, "A"));
+        Assert.True(a.Repondre("B", 1));
+    }
+
+    [Fact]
     public void AffichageSuitLaReponsePuisLaNouvelleManche()
     {
         var a = new ArbitreBuzzer(() => 1000);
