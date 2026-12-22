@@ -4,7 +4,7 @@
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>disable</Nullable>
     <IsPackable>false</IsPackable>
-    <!-- TESTS : retire des sources ce qui demande le jeu. -->
+    <!-- TESTS : retire des sources ce qui demande la fenêtre Windows ou le jeu. -->
     <DefineConstants>$(DefineConstants);TESTS</DefineConstants>
   </PropertyGroup>
 
