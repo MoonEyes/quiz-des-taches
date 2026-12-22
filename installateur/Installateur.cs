@@ -27,6 +27,7 @@ namespace QuizDesTaches
         public const string VersionDuMod = "0.6.3";
         public const string VersionDuJeuVisee = "2026.12.1";
 
+#if !TESTS
         [STAThread]
         static void Main(string[] args)
         {
@@ -44,8 +45,10 @@ namespace QuizDesTaches
             }
             Application.Run(new Fenetre());
         }
+#endif
     }
 
+#if !TESTS
     static class Couleurs
     {
         public static readonly Color Nuit = Color.FromArgb(0x08, 0x08, 0x17);
@@ -220,6 +223,8 @@ namespace QuizDesTaches
         }
     }
 
+#endif
+
     static class Actions
     {
         // Renvoie le texte à afficher, et un code : 0 réussi, 1 annulé, 2 échec.
@@ -358,9 +363,9 @@ namespace QuizDesTaches
 
     static class Installation
     {
-        const string Temoin = @"BepInEx\quiz-des-taches.txt";
-        const string Dll = @"BepInEx\plugins\AmongQuiz.dll";
-        const string Config = @"BepInEx\config\fr.amongquiz.cfg";
+        const string Temoin = @"BepInEx/quiz-des-taches.txt";
+        const string Dll = @"BepInEx/plugins/AmongQuiz.dll";
+        const string Config = @"BepInEx/config/fr.amongquiz.cfg";
         // Ce que l'archive BepInEx pose à la racine du jeu : seuls ces noms sont retirés à la désinstallation.
         static readonly string[] FichiersBepInEx = { "winhttp.dll", "doorstop_config.ini", ".doorstop_version", "changelog.txt" };
         static readonly string[] DossiersBepInEx = { "BepInEx", "dotnet" };
@@ -374,7 +379,7 @@ namespace QuizDesTaches
 
         static bool BepInExComplet(string dossier)
         {
-            return File.Exists(Path.Combine(dossier, "winhttp.dll")) && Directory.Exists(Path.Combine(dossier, @"BepInEx\core"));
+            return File.Exists(Path.Combine(dossier, "winhttp.dll")) && Directory.Exists(Path.Combine(dossier, @"BepInEx/core"));
         }
 
         // Un des éléments que l'archive poserait existe déjà (BepInEx incomplet, autre chargeur de mods…).
@@ -389,13 +394,13 @@ namespace QuizDesTaches
         // D'autres mods utilisent BepInEx : un plugin, un patcher ou une config qui ne sont pas les nôtres.
         static bool AutresModsPresents(string dossier)
         {
-            string plugins = Path.Combine(dossier, @"BepInEx\plugins");
+            string plugins = Path.Combine(dossier, @"BepInEx/plugins");
             if (Directory.Exists(plugins))
                 foreach (var f in Directory.GetFiles(plugins, "*", SearchOption.AllDirectories))
                     if (!string.Equals(Path.GetFileName(f), "AmongQuiz.dll", StringComparison.OrdinalIgnoreCase)) return true;
-            string patchers = Path.Combine(dossier, @"BepInEx\patchers");
+            string patchers = Path.Combine(dossier, @"BepInEx/patchers");
             if (Directory.Exists(patchers) && Directory.GetFiles(patchers, "*", SearchOption.AllDirectories).Length > 0) return true;
-            string config = Path.Combine(dossier, @"BepInEx\config");
+            string config = Path.Combine(dossier, @"BepInEx/config");
             if (Directory.Exists(config))
                 foreach (var f in Directory.GetFiles(config, "*", SearchOption.AllDirectories))
                     if (Array.IndexOf(ConfigsConnues, Path.GetFileName(f)) < 0) return true;
@@ -406,6 +411,21 @@ namespace QuizDesTaches
         {
             string temoin = Path.Combine(dossier, Temoin);
             return File.Exists(temoin) && File.ReadAllText(temoin).Contains("bepinex_pose_par_installateur=oui");
+        }
+
+        // La pose de BepInEx a commencé mais pas fini : ses fichiers sont les nôtres, on peut les réécrire.
+        static bool PoseInterrompue(string dossier)
+        {
+            string temoin = Path.Combine(dossier, Temoin);
+            return File.Exists(temoin) && File.ReadAllText(temoin).Contains("pose=en_cours");
+        }
+
+        static void EcrireTemoin(string dossier, bool bepinexParNous, bool enCours)
+        {
+            File.WriteAllText(Path.Combine(dossier, Temoin),
+                "Installé par l'installateur « Quiz des tâches » " + Programme.VersionDuMod + "\r\n"
+                + "bepinex_pose_par_installateur=" + (bepinexParNous ? "oui" : "non") + "\r\n"
+                + (enCours ? "pose=en_cours\r\n" : ""));
         }
 
         static Stream Ressource(string nom)
@@ -429,44 +449,54 @@ namespace QuizDesTaches
 
             bool bepinexParNous = TemoinDitOui(dossier);
 
-            if (!BepInExComplet(dossier))
+            bool interrompue = PoseInterrompue(dossier);
+
+            if (interrompue || !BepInExComplet(dossier))
             {
                 // Jamais d'extraction par-dessus des fichiers qui ne sont pas les nôtres : on ne pourrait plus
                 // les distinguer à la désinstallation.
                 var presents = DejaPresents(dossier);
-                if (presents.Count > 0)
+                if (!interrompue && presents.Count > 0)
                     return new Resultat(
                         "Une installation incomplète de BepInEx ou d'un autre outil de mods est déjà dans le dossier du jeu ("
                         + string.Join(", ", presents.ToArray()) + ").\nDans Steam : clic droit sur Among Us, Propriétés, "
                         + "Fichiers installés, « Vérifier l'intégrité des fichiers ». Supprime ensuite ces éléments seulement s'ils ne servent à aucun autre mod, puis réessaie.", 2);
 
+                // Témoin écrit avant le premier fichier : une pose coupée se reprend et se désinstalle.
+                Directory.CreateDirectory(Path.Combine(dossier, "BepInEx"));
+                EcrireTemoin(dossier, true, true);
+
                 using (var flux = Ressource("bepinex.zip"))
                 using (var archive = new ZipArchive(flux, ZipArchiveMode.Read))
                 {
-                    string racine = Path.GetFullPath(dossier).TrimEnd('\\') + "\\";
+                    string racine = Path.GetFullPath(dossier).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
                     foreach (var entree in archive.Entries)
                     {
                         string cible = Path.GetFullPath(Path.Combine(dossier, entree.FullName));
                         if (!cible.StartsWith(racine, StringComparison.OrdinalIgnoreCase)) continue; // jamais hors du dossier du jeu
                         if (string.IsNullOrEmpty(entree.Name)) { Directory.CreateDirectory(cible); continue; }
                         Directory.CreateDirectory(Path.GetDirectoryName(cible));
-                        entree.ExtractToFile(cible, false);
+                        entree.ExtractToFile(cible, interrompue);
                     }
                 }
                 using (var flux = Ressource("LICENCE-BepInEx.txt"))
-                using (var sortie = File.Create(Path.Combine(dossier, @"BepInEx\LICENCE-BepInEx.txt")))
+                using (var sortie = File.Create(Path.Combine(dossier, @"BepInEx/LICENCE-BepInEx.txt")))
                     flux.CopyTo(sortie);
                 bepinexParNous = true;
             }
 
-            Directory.CreateDirectory(Path.Combine(dossier, @"BepInEx\plugins"));
+            // Un BepInEx 5 (Mono) passe pour complet mais ne charge pas ce mod : ne rien annoncer de faux.
+            if (!File.Exists(Path.Combine(dossier, "BepInEx/core/BepInEx.Unity.IL2CPP.dll")))
+                return new Resultat(
+                    "Le BepInEx déjà présent dans le jeu ne peut pas charger ce mod (il faut BepInEx 6 IL2CPP).\n"
+                    + "Le mod n'a pas été installé et rien n'a été modifié.", 2);
+
+            Directory.CreateDirectory(Path.Combine(dossier, @"BepInEx/plugins"));
             using (var flux = Ressource("AmongQuiz.dll"))
             using (var sortie = File.Create(Path.Combine(dossier, Dll)))
                 flux.CopyTo(sortie);
 
-            File.WriteAllText(Path.Combine(dossier, Temoin),
-                "Installé par l'installateur « Quiz des tâches » " + Programme.VersionDuMod + "\r\n"
-                + "bepinex_pose_par_installateur=" + (bepinexParNous ? "oui" : "non") + "\r\n");
+            EcrireTemoin(dossier, bepinexParNous, false);
 
             return new Resultat("Installé ! Lance Among Us depuis Steam.\nLe premier lancement prend 1 à 2 minutes (BepInEx se prépare) : c'est normal.", 0);
         }
@@ -487,17 +517,30 @@ namespace QuizDesTaches
             if (MessageBox.Show(owner, quoi + "\n\nContinuer ?", "Désinstaller", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
                 return new Resultat("Désinstallation annulée.", 1);
 
+            string temoin = Path.Combine(dossier, Temoin);
+            string contenuDuTemoin = bepinexParNous ? File.ReadAllText(temoin) : null;
+
             Supprimer(Path.Combine(dossier, Dll));
             Supprimer(Path.Combine(dossier, Config));
-            Supprimer(Path.Combine(dossier, Temoin));
+            Supprimer(temoin);
 
             if (retirerBepInEx)
             {
-                foreach (var f in FichiersBepInEx) Supprimer(Path.Combine(dossier, f));
-                foreach (var d in DossiersBepInEx)
+                try
                 {
-                    string chemin = Path.Combine(dossier, d);
-                    if (Directory.Exists(chemin)) Directory.Delete(chemin, true);
+                    foreach (var f in FichiersBepInEx) Supprimer(Path.Combine(dossier, f));
+                    foreach (var d in DossiersBepInEx)
+                    {
+                        string chemin = Path.Combine(dossier, d);
+                        if (Directory.Exists(chemin)) Directory.Delete(chemin, true);
+                    }
+                }
+                catch (Exception)
+                {
+                    // Un fichier bloqué : remettre le témoin, sinon « Désinstaller » ne pourrait plus finir.
+                    Directory.CreateDirectory(Path.Combine(dossier, "BepInEx"));
+                    File.WriteAllText(temoin, contenuDuTemoin);
+                    throw;
                 }
                 return new Resultat("Désinstallé : le mod et BepInEx sont retirés, le jeu est comme à l'origine.", 0);
             }

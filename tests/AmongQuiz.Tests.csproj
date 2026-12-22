@@ -4,18 +4,29 @@
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>disable</Nullable>
     <IsPackable>false</IsPackable>
+    <!-- TESTS : retire des sources ce qui demande la fenêtre Windows ou le jeu. -->
+    <DefineConstants>$(DefineConstants);TESTS</DefineConstants>
   </PropertyGroup>
 
   <!-- Seule la logique pure est testée : aucune référence au jeu ni à BepInEx. -->
   <ItemGroup>
     <Compile Include="..\src\ArbitreBuzzer.cs" Link="ArbitreBuzzer.cs" />
     <Compile Include="..\src\MessagesBuzzer.cs" Link="MessagesBuzzer.cs" />
+    <Compile Include="..\src\Plugin.cs" Link="Plugin.cs" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
     <PackageReference Include="xunit" Version="2.9.2" />
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+  </ItemGroup>
+
+  <!-- Installateur : la vraie logique, avec de faux fichiers embarqués et des boîtes de dialogue simulées. -->
+  <ItemGroup>
+    <Compile Include="..\installateur\Installateur.cs" Link="Installateur.cs" />
+    <EmbeddedResource Include="faux\bepinex.zip" LogicalName="bepinex.zip" />
+    <EmbeddedResource Include="faux\LICENCE-BepInEx.txt" LogicalName="LICENCE-BepInEx.txt" />
+    <EmbeddedResource Include="faux\AmongQuiz.dll.txt" LogicalName="AmongQuiz.dll" />
   </ItemGroup>
 
 </Project>
