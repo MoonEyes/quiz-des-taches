@@ -4,12 +4,15 @@
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>disable</Nullable>
     <IsPackable>false</IsPackable>
+    <!-- TESTS : retire des sources ce qui demande le jeu. -->
+    <DefineConstants>$(DefineConstants);TESTS</DefineConstants>
   </PropertyGroup>
 
   <!-- Seule la logique pure est testée : aucune référence au jeu ni à BepInEx. -->
   <ItemGroup>
     <Compile Include="..\src\ArbitreBuzzer.cs" Link="ArbitreBuzzer.cs" />
     <Compile Include="..\src\MessagesBuzzer.cs" Link="MessagesBuzzer.cs" />
+    <Compile Include="..\src\Plugin.cs" Link="Plugin.cs" />
   </ItemGroup>
 
   <ItemGroup>
