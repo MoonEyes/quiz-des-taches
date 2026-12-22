@@ -27,6 +27,7 @@ namespace QuizDesTaches
         public const string VersionDuMod = "0.6.3";
         public const string VersionDuJeuVisee = "2026.12.1";
 
+#if !TESTS
         [STAThread]
         static void Main(string[] args)
         {
@@ -44,8 +45,10 @@ namespace QuizDesTaches
             }
             Application.Run(new Fenetre());
         }
+#endif
     }
 
+#if !TESTS
     static class Couleurs
     {
         public static readonly Color Nuit = Color.FromArgb(0x08, 0x08, 0x17);
@@ -220,6 +223,8 @@ namespace QuizDesTaches
         }
     }
 
+#endif
+
     static class Actions
     {
         // Renvoie le texte à afficher, et un code : 0 réussi, 1 annulé, 2 échec.
@@ -358,9 +363,9 @@ namespace QuizDesTaches
 
     static class Installation
     {
-        const string Temoin = @"BepInEx\quiz-des-taches.txt";
-        const string Dll = @"BepInEx\plugins\AmongQuiz.dll";
-        const string Config = @"BepInEx\config\fr.amongquiz.cfg";
+        const string Temoin = @"BepInEx/quiz-des-taches.txt";
+        const string Dll = @"BepInEx/plugins/AmongQuiz.dll";
+        const string Config = @"BepInEx/config/fr.amongquiz.cfg";
         // Ce que l'archive BepInEx pose à la racine du jeu : seuls ces noms sont retirés à la désinstallation.
         static readonly string[] FichiersBepInEx = { "winhttp.dll", "doorstop_config.ini", ".doorstop_version", "changelog.txt" };
         static readonly string[] DossiersBepInEx = { "BepInEx", "dotnet" };
@@ -374,7 +379,7 @@ namespace QuizDesTaches
 
         static bool BepInExComplet(string dossier)
         {
-            return File.Exists(Path.Combine(dossier, "winhttp.dll")) && Directory.Exists(Path.Combine(dossier, @"BepInEx\core"));
+            return File.Exists(Path.Combine(dossier, "winhttp.dll")) && Directory.Exists(Path.Combine(dossier, @"BepInEx/core"));
         }
 
         // Un des éléments que l'archive poserait existe déjà (BepInEx incomplet, autre chargeur de mods…).
@@ -389,13 +394,13 @@ namespace QuizDesTaches
         // D'autres mods utilisent BepInEx : un plugin, un patcher ou une config qui ne sont pas les nôtres.
         static bool AutresModsPresents(string dossier)
         {
-            string plugins = Path.Combine(dossier, @"BepInEx\plugins");
+            string plugins = Path.Combine(dossier, @"BepInEx/plugins");
             if (Directory.Exists(plugins))
                 foreach (var f in Directory.GetFiles(plugins, "*", SearchOption.AllDirectories))
                     if (!string.Equals(Path.GetFileName(f), "AmongQuiz.dll", StringComparison.OrdinalIgnoreCase)) return true;
-            string patchers = Path.Combine(dossier, @"BepInEx\patchers");
+            string patchers = Path.Combine(dossier, @"BepInEx/patchers");
             if (Directory.Exists(patchers) && Directory.GetFiles(patchers, "*", SearchOption.AllDirectories).Length > 0) return true;
-            string config = Path.Combine(dossier, @"BepInEx\config");
+            string config = Path.Combine(dossier, @"BepInEx/config");
             if (Directory.Exists(config))
                 foreach (var f in Directory.GetFiles(config, "*", SearchOption.AllDirectories))
                     if (Array.IndexOf(ConfigsConnues, Path.GetFileName(f)) < 0) return true;
@@ -443,7 +448,7 @@ namespace QuizDesTaches
                 using (var flux = Ressource("bepinex.zip"))
                 using (var archive = new ZipArchive(flux, ZipArchiveMode.Read))
                 {
-                    string racine = Path.GetFullPath(dossier).TrimEnd('\\') + "\\";
+                    string racine = Path.GetFullPath(dossier).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
                     foreach (var entree in archive.Entries)
                     {
                         string cible = Path.GetFullPath(Path.Combine(dossier, entree.FullName));
@@ -454,12 +459,12 @@ namespace QuizDesTaches
                     }
                 }
                 using (var flux = Ressource("LICENCE-BepInEx.txt"))
-                using (var sortie = File.Create(Path.Combine(dossier, @"BepInEx\LICENCE-BepInEx.txt")))
+                using (var sortie = File.Create(Path.Combine(dossier, @"BepInEx/LICENCE-BepInEx.txt")))
                     flux.CopyTo(sortie);
                 bepinexParNous = true;
             }
 
-            Directory.CreateDirectory(Path.Combine(dossier, @"BepInEx\plugins"));
+            Directory.CreateDirectory(Path.Combine(dossier, @"BepInEx/plugins"));
             using (var flux = Ressource("AmongQuiz.dll"))
             using (var sortie = File.Create(Path.Combine(dossier, Dll)))
                 flux.CopyTo(sortie);
