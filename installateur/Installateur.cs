@@ -492,17 +492,30 @@ namespace QuizDesTaches
             if (MessageBox.Show(owner, quoi + "\n\nContinuer ?", "Désinstaller", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
                 return new Resultat("Désinstallation annulée.", 1);
 
+            string temoin = Path.Combine(dossier, Temoin);
+            string contenuDuTemoin = bepinexParNous ? File.ReadAllText(temoin) : null;
+
             Supprimer(Path.Combine(dossier, Dll));
             Supprimer(Path.Combine(dossier, Config));
-            Supprimer(Path.Combine(dossier, Temoin));
+            Supprimer(temoin);
 
             if (retirerBepInEx)
             {
-                foreach (var f in FichiersBepInEx) Supprimer(Path.Combine(dossier, f));
-                foreach (var d in DossiersBepInEx)
+                try
                 {
-                    string chemin = Path.Combine(dossier, d);
-                    if (Directory.Exists(chemin)) Directory.Delete(chemin, true);
+                    foreach (var f in FichiersBepInEx) Supprimer(Path.Combine(dossier, f));
+                    foreach (var d in DossiersBepInEx)
+                    {
+                        string chemin = Path.Combine(dossier, d);
+                        if (Directory.Exists(chemin)) Directory.Delete(chemin, true);
+                    }
+                }
+                catch (Exception)
+                {
+                    // Un fichier bloqué : remettre le témoin, sinon « Désinstaller » ne pourrait plus finir.
+                    Directory.CreateDirectory(Path.Combine(dossier, "BepInEx"));
+                    File.WriteAllText(temoin, contenuDuTemoin);
+                    throw;
                 }
                 return new Resultat("Désinstallé : le mod et BepInEx sont retirés, le jeu est comme à l'origine.", 0);
             }
