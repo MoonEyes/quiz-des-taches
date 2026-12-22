@@ -12,6 +12,7 @@
   <ItemGroup>
     <Compile Include="..\src\ArbitreBuzzer.cs" Link="ArbitreBuzzer.cs" />
     <Compile Include="..\src\MessagesBuzzer.cs" Link="MessagesBuzzer.cs" />
+    <Compile Include="..\src\Plugin.cs" Link="Plugin.cs" />
   </ItemGroup>
 
   <ItemGroup>

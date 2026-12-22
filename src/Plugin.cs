@@ -8,16 +8,19 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+#if !TESTS
 using BepInEx;
 using BepInEx.Logging;
 using BepInEx.Unity.IL2CPP;
 using HarmonyLib;
 using InnerNet;
 using Il2CppInterop.Runtime.Injection;
+#endif
 using UnityEngine;
 
 namespace AmongQuiz;
 
+#if !TESTS
 [BepInPlugin(Id, "Quiz des tâches", "0.6.3")]
 [BepInProcess("Among Us.exe")]
 public class Plugin : BasePlugin
@@ -117,6 +120,8 @@ public static class BloquerLesSabotagesSousLeQuizAuClic
 {
     public static bool Prefix() => !QuizOverlay.QuestionEnAttente();
 }
+
+#endif
 
 public class Question
 {
@@ -439,8 +444,9 @@ public class QuizOverlay : MonoBehaviour
         EnArrierePlan(SiteApi.ProchaineQuestion(),
             q => { chargement = false; Demarrer(q); },
             QuizClubIndisponible,
-            // Tâche quittée (ou chargement abandonné) avant l'arrivée : on clôt cette question au site.
-            q => _ = SiteApi.Repondre(q.rang, -1).ContinueWith(_ => { }));
+            // Tâche quittée (ou chargement abandonné) avant l'arrivée : on clôt cette question au site,
+            // sauf si une autre demande est en cours ou affichée : le site lui rend cette même question.
+            q => { if (!chargement && question == null) _ = SiteApi.Repondre(q.rang, -1).ContinueWith(_ => { }); });
     }
 
     private void QuizClubIndisponible()
@@ -586,6 +592,7 @@ public class QuizOverlay : MonoBehaviour
         decideA = Time.time + dureeAffichee;
     }
 
+#if !TESTS
     // Couleurs Quiz Club (app/globals.css du site) : nuit, bordure, électrique, cyan, rose. Aucun nom ni lien (règle 5).
     private static readonly Color Nuit = Hex(0x08, 0x08, 0x17);
     private static readonly Color Surface = Hex(0x11, 0x11, 0x26);
@@ -806,4 +813,5 @@ public class QuizOverlay : MonoBehaviour
             if (reste > 0.02f) GUI.Box(new Rect(zone.x, zone.y, zone.width * reste, zone.height), "", juste ? barreCyan : barreRose);
         }
     }
+#endif
 }
