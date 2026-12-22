@@ -47,9 +47,12 @@ public sealed class ArbitreBuzzer
     }
 
     public int Manche { get { lock (verrou) return mancheCourante; } }
-    public bool EstVerrouille { get { lock (verrou) { Expirer(); return gagnantId != null; } } }
-    public string GagnantId { get { lock (verrou) { Expirer(); return gagnantId; } } }
-    public string GagnantNom { get { lock (verrou) { Expirer(); return gagnantNom; } } }
+    // Appelé sous verrou : observer une échéance ne consomme pas la transition de Tick.
+    bool VerrouActif() => gagnantId != null && horlogeMs() < finVerrouMs;
+
+    public bool EstVerrouille { get { lock (verrou) return VerrouActif(); } }
+    public string GagnantId { get { lock (verrou) return VerrouActif() ? gagnantId : null; } }
+    public string GagnantNom { get { lock (verrou) return VerrouActif() ? gagnantNom : null; } }
 
     // Millisecondes restantes avant la chute du verrou, 0 si libre.
     public long RestantMs
@@ -58,7 +61,6 @@ public sealed class ArbitreBuzzer
         {
             lock (verrou)
             {
-                Expirer();
                 return gagnantId == null ? 0 : Math.Max(0, finVerrouMs - horlogeMs());
             }
         }
@@ -72,7 +74,7 @@ public sealed class ArbitreBuzzer
         {
             if (!actif || !mancheOuverte) return (false, false, false, null);
 
-            bool encoreVerrouille = gagnantId != null && horlogeMs() < finVerrouMs;
+            bool encoreVerrouille = VerrouActif();
             if (encoreVerrouille) return (true, true, false, $"{gagnantNom} a buzzé");
 
             // À l'échéance, le dernier gagnant compte comme déjà passé sans modifier l'arbitre.

@@ -71,6 +71,28 @@ public class ArbitreBuzzerTests
         Assert.Equal(ResultatBuzz.Gagne, a.Buzz("B", "Bob", 1));
     }
 
+    [Theory]
+    [InlineData("statut")]
+    [InlineData("id")]
+    [InlineData("nom")]
+    [InlineData("temps")]
+    public void LireLeVerrouALaLimite_NeConsommePasLaTransition(string lecture)
+    {
+        var a = Nouveau();
+        a.Buzz("A", "Alice", 1);
+        maintenant += ArbitreBuzzer.DureeVerrouParDefautMs;
+        switch (lecture)
+        {
+            case "statut": Assert.False(a.EstVerrouille); break;
+            case "id": Assert.Null(a.GagnantId); break;
+            case "nom": Assert.Null(a.GagnantNom); break;
+            case "temps": Assert.Equal(0L, a.RestantMs); break;
+        }
+        Assert.True(a.Tick());
+        Assert.False(a.Tick());
+        Assert.Equal(ResultatBuzz.DejaPasse, a.Buzz("A", "Alice", 1));
+    }
+
     [Fact]
     public void ReponseTardiveApresLaFinDuVerrou_NeChangeRien()
     {
