@@ -420,6 +420,26 @@ namespace QuizDesTaches
             return File.Exists(temoin) && File.ReadAllText(temoin).Contains("pose=en_cours");
         }
 
+        // Chaque fichier de l'archive présent dans le jeu est encore le nôtre : identique, ou, après une pose
+        // coupée, un début de fichier. Sinon un autre outil est passé par là.
+        static bool BepInExEncoreLeNotre(string dossier, bool poseCoupee)
+        {
+            using (var flux = Ressource("bepinex.zip"))
+            using (var archive = new ZipArchive(flux, ZipArchiveMode.Read))
+                foreach (var entree in archive.Entries)
+                {
+                    string cible = Path.Combine(dossier, entree.FullName);
+                    if (string.IsNullOrEmpty(entree.Name) || !File.Exists(cible)) continue;
+                    var tampon = new MemoryStream();
+                    using (var source = entree.Open()) source.CopyTo(tampon);
+                    byte[] notre = tampon.ToArray(), present = File.ReadAllBytes(cible);
+                    if (present.Length > notre.Length || (!poseCoupee && present.Length != notre.Length)) return false;
+                    for (int i = 0; i < present.Length; i++)
+                        if (present[i] != notre[i]) return false;
+                }
+            return true;
+        }
+
         static void EcrireTemoin(string dossier, bool bepinexParNous, bool enCours)
         {
             File.WriteAllText(Path.Combine(dossier, Temoin),
@@ -450,6 +470,10 @@ namespace QuizDesTaches
             bool bepinexParNous = TemoinDitOui(dossier);
 
             bool interrompue = PoseInterrompue(dossier);
+            if (interrompue && !BepInExEncoreLeNotre(dossier, true))
+                return new Resultat(
+                    "Un autre outil a changé BepInEx depuis l'installation coupée, rien n'a été touché : "
+                    + "clique sur « Désinstaller » (ce BepInEx sera gardé), puis réessaie.", 2);
 
             if (interrompue || !BepInExComplet(dossier))
             {
@@ -489,7 +513,9 @@ namespace QuizDesTaches
             if (!File.Exists(Path.Combine(dossier, "BepInEx/core/BepInEx.Unity.IL2CPP.dll")))
                 return new Resultat(
                     "Le BepInEx déjà présent dans le jeu ne peut pas charger ce mod (il faut BepInEx 6 IL2CPP).\n"
-                    + "Le mod n'a pas été installé et rien n'a été modifié.", 2);
+                    + (EstInstalle(dossier)
+                        ? "Le mod déjà là n'a pas été mis à jour et rien n'a été modifié."
+                        : "Le mod n'a pas été installé et rien n'a été modifié."), 2);
 
             Directory.CreateDirectory(Path.Combine(dossier, @"BepInEx/plugins"));
             using (var flux = Ressource("AmongQuiz.dll"))
@@ -503,9 +529,11 @@ namespace QuizDesTaches
 
         public static Resultat Desinstaller(string dossier, IWin32Window owner)
         {
-            bool bepinexParNous = TemoinDitOui(dossier);
-            if (!EstInstalle(dossier) && !bepinexParNous) return new Resultat("Le mod n'est pas installé dans ce dossier.", 1);
+            bool temoinDitOui = TemoinDitOui(dossier);
+            if (!EstInstalle(dossier) && !temoinDitOui) return new Resultat("Le mod n'est pas installé dans ce dossier.", 1);
 
+            // Le témoin ne suffit pas : un autre outil a pu poser son BepInEx depuis.
+            bool bepinexParNous = temoinDitOui && BepInExEncoreLeNotre(dossier, PoseInterrompue(dossier));
             bool autresMods = bepinexParNous && AutresModsPresents(dossier);
             bool retirerBepInEx = bepinexParNous && !autresMods;
 
@@ -513,7 +541,9 @@ namespace QuizDesTaches
                 ? "Le mod et BepInEx (posé par cet installateur) vont être retirés : le jeu redevient comme à l'origine."
                 : autresMods
                     ? "Le mod va être retiré. BepInEx est gardé : d'autres mods l'utilisent."
-                    : "Le mod va être retiré. BepInEx reste en place : il n'a pas été posé par cet installateur.";
+                    : temoinDitOui
+                        ? "Le mod va être retiré. BepInEx reste en place : un autre outil l'a changé."
+                        : "Le mod va être retiré. BepInEx reste en place : il n'a pas été posé par cet installateur.";
             if (MessageBox.Show(owner, quoi + "\n\nContinuer ?", "Désinstaller", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
                 return new Resultat("Désinstallation annulée.", 1);
 
