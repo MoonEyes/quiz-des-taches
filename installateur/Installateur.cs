@@ -738,7 +738,9 @@ namespace QuizDesTaches
                 && BepInExEncoreLeNotre(dossier, poseCoupee) && LicenceEncoreLaNotre(dossier, poseCoupee);
 
             var planAvant = plan;
-            var fichiersMod = new[] { Path.Combine(dossier, Dll), Path.Combine(dossier, Config), Path.Combine(dossier, Temoin) };
+            // Normalisés comme ceux du plan (séparateurs Windows), pour les reconnaître dans sa liste.
+            var fichiersMod = new[] { Path.GetFullPath(Path.Combine(dossier, Dll)),
+                Path.GetFullPath(Path.Combine(dossier, Config)), Path.GetFullPath(Path.Combine(dossier, Temoin)) };
             var empreintesMod = new string[fichiersMod.Length];
             for (int i = 0; i < fichiersMod.Length; i++)
                 empreintesMod[i] = EmpreinteRetrait(dossier, fichiersMod[i]);
