@@ -410,6 +410,7 @@ namespace QuizDesTaches
             public bool Inconnu;
             public readonly List<string> Fichiers = new List<string>();
             public readonly List<string> Dossiers = new List<string>();
+            public readonly Dictionary<string, string> Empreintes = new Dictionary<string, string>(StringComparer.Ordinal);
         }
 
         // Les chemins de l'archive et leurs parents, et les éléments posés par le mod.
@@ -468,7 +469,10 @@ namespace QuizDesTaches
                 else
                 {
                     if (!fichiers.Contains(p)) { plan.Inconnu = true; continue; }
+                    string empreinte = EmpreinteRetrait(p);
+                    if (empreinte == null) throw new IOException("Fichier disparu pendant le contrôle.");
                     plan.Fichiers.Add(p);
+                    plan.Empreintes.Add(p, empreinte);
                 }
             }
             // Les dossiers sont retirés du plus profond au moins profond, uniquement vides.
@@ -492,10 +496,54 @@ namespace QuizDesTaches
             }
         }
 
-        static void SupprimerSansReanalyse(string fichier)
+        // Empreinte d'un fichier ordinaire, null seulement s'il est absent. Aucun lien suivi.
+        internal static string EmpreinteRetrait(string fichier)
         {
             if (!SansReanalyse(fichier)) throw new IOException("Point de réanalyse : retrait arrêté.");
-            Supprimer(fichier);
+            FileAttributes attributs;
+            try { attributs = File.GetAttributes(fichier); }
+            catch (FileNotFoundException) { return null; }
+            catch (DirectoryNotFoundException) { return null; }
+            if ((attributs & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+                throw new IOException("Type de fichier inattendu : retrait arrêté.");
+            using (var flux = new FileStream(fichier, FileMode.Open, FileAccess.Read, FileShare.Read))
+            using (var sha = System.Security.Cryptography.SHA256.Create())
+                return Convert.ToBase64String(sha.ComputeHash(flux));
+        }
+
+        // La vérification est répétée immédiatement avant chaque suppression, pas seulement au début.
+        // On ne prétend pas faire un compare-and-delete atomique face à une modification hostile.
+        internal static void SupprimerVerifie(string fichier, string empreinte)
+        {
+            if (!string.Equals(EmpreinteRetrait(fichier), empreinte, StringComparison.Ordinal))
+                throw new IOException("Un fichier a changé : retrait arrêté.");
+            if (empreinte != null) File.Delete(fichier);
+        }
+
+        static bool MemesFichiers(PlanRetrait avant, PlanRetrait apres)
+        {
+            if (avant.Empreintes.Count != apres.Empreintes.Count) return false;
+            foreach (var paire in avant.Empreintes)
+            {
+                string valeur;
+                if (!apres.Empreintes.TryGetValue(paire.Key, out valeur) || valeur != paire.Value) return false;
+            }
+            return true;
+        }
+
+        // Si un autre programme a déjà créé un nouveau témoin, il lui appartient. Ne pas l'écraser.
+        internal static bool RetablirTemoinAbsent(string temoin, byte[] contenu)
+        {
+            if (!SansReanalyse(temoin)) return false;
+            Directory.CreateDirectory(Path.GetDirectoryName(temoin));
+            if (!SansReanalyse(temoin)) return false;
+            try
+            {
+                using (var flux = new FileStream(temoin, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                    flux.Write(contenu, 0, contenu.Length);
+                return true;
+            }
+            catch (IOException) { return false; }
         }
 
         static bool TemoinDitOui(string dossier)
@@ -636,6 +684,12 @@ namespace QuizDesTaches
             bool retirerBepInEx = temoinDitOui && !plan.Inconnu
                 && BepInExEncoreLeNotre(dossier, poseCoupee) && LicenceEncoreLaNotre(dossier, poseCoupee);
 
+            var planAvant = plan;
+            var fichiersMod = new[] { Path.Combine(dossier, Dll), Path.Combine(dossier, Config), Path.Combine(dossier, Temoin) };
+            var empreintesMod = new string[fichiersMod.Length];
+            for (int i = 0; i < fichiersMod.Length; i++)
+                empreintesMod[i] = EmpreinteRetrait(fichiersMod[i]);
+
             string quoi = retirerBepInEx
                 ? "Le mod et BepInEx (posé par cet installateur) vont être retirés : le jeu redevient comme à l'origine."
                 : autresMods
@@ -651,17 +705,25 @@ namespace QuizDesTaches
             if (plan == null) return new Resultat("Retrait refusé : chemin lié. Rien n'a été touché.", 2);
             foreach (var f in new[] { Dll, Config, Temoin })
                 if (!SansReanalyse(Path.Combine(dossier, f))) return new Resultat("Retrait refusé : chemin lié.", 2);
-            if (retirerBepInEx && (plan.Inconnu || !TemoinDitOui(dossier)
+            for (int i = 0; i < fichiersMod.Length; i++)
+                if (EmpreinteRetrait(fichiersMod[i]) != empreintesMod[i])
+                    return new Resultat("Retrait refusé : le mod a changé. Rien n'a été touché.", 2);
+            if (retirerBepInEx && (plan.Inconnu || !MemesFichiers(planAvant, plan) || !TemoinDitOui(dossier)
                 || PoseInterrompue(dossier) != poseCoupee
                 || !BepInExEncoreLeNotre(dossier, poseCoupee) || !LicenceEncoreLaNotre(dossier, poseCoupee)))
                 return new Resultat("Retrait refusé : le chargeur a changé. Relance la désinstallation.", 2);
 
             string temoin = Path.Combine(dossier, Temoin);
-            string contenuDuTemoin = retirerBepInEx ? File.ReadAllText(temoin) : null;
+            byte[] contenuDuTemoin = retirerBepInEx ? File.ReadAllBytes(temoin) : null;
+            if (retirerBepInEx)
+            {
+                using (var sha = System.Security.Cryptography.SHA256.Create())
+                    if (Convert.ToBase64String(sha.ComputeHash(contenuDuTemoin)) != empreintesMod[2])
+                        return new Resultat("Retrait refusé : le témoin a changé. Rien n'a été touché.", 2);
+            }
 
-            SupprimerSansReanalyse(Path.Combine(dossier, Dll));
-            SupprimerSansReanalyse(Path.Combine(dossier, Config));
-            SupprimerSansReanalyse(temoin);
+            for (int i = 0; i < fichiersMod.Length; i++)
+                SupprimerVerifie(fichiersMod[i], empreintesMod[i]);
 
             if (retirerBepInEx)
             {
@@ -672,7 +734,7 @@ namespace QuizDesTaches
                         if (fichier == Path.GetFullPath(Path.Combine(dossier, Dll))
                             || fichier == Path.GetFullPath(Path.Combine(dossier, Config))
                             || fichier == Path.GetFullPath(Path.Combine(dossier, Temoin))) continue;
-                        SupprimerSansReanalyse(fichier);
+                        SupprimerVerifie(fichier, plan.Empreintes[fichier]);
                     }
                     foreach (var chemin in plan.Dossiers)
                     {
@@ -683,11 +745,8 @@ namespace QuizDesTaches
                 catch (Exception)
                 {
                     // Un fichier bloqué : remettre le témoin, sinon « Désinstaller » ne pourrait plus finir.
-                    if (SansReanalyse(temoin))
-                    {
-                        Directory.CreateDirectory(Path.Combine(dossier, "BepInEx"));
-                        File.WriteAllText(temoin, contenuDuTemoin);
-                    }
+                    try { RetablirTemoinAbsent(temoin, contenuDuTemoin); }
+                    catch (Exception) { /* Ne pas masquer l'erreur de retrait initiale. */ }
                     throw;
                 }
                 return new Resultat("Désinstallé : le mod et BepInEx sont retirés, le jeu est comme à l'origine.", 0);
@@ -697,9 +756,5 @@ namespace QuizDesTaches
                 : "Désinstallé : le mod est retiré (BepInEx est resté en place).", 0);
         }
 
-        static void Supprimer(string fichier)
-        {
-            if (File.Exists(fichier)) File.Delete(fichier);
-        }
     }
 }
