@@ -1,4 +1,5 @@
 using System.IO;
+using System.Diagnostics;
 using QuizDesTaches;
 using Xunit;
 
@@ -9,6 +10,14 @@ namespace AmongQuiz.Tests
         public LinuxRetraitFactAttribute()
         {
             if (!System.OperatingSystem.IsLinux()) Skip = "Test de lien POSIX ; jonction Windows à vérifier séparément.";
+        }
+    }
+
+    public sealed class WindowsRetraitFactAttribute : FactAttribute
+    {
+        public WindowsRetraitFactAttribute()
+        {
+            if (!System.OperatingSystem.IsWindows()) Skip = "Jonction NTFS : requiert Windows.";
         }
     }
 
@@ -118,6 +127,110 @@ namespace AmongQuiz.Tests
         }
 
         [Fact]
+        public void Un_remplacement_pendant_le_dialogue_refuse_le_retrait_entier()
+        {
+            using var jeu = new FauxJeu();
+            Assert.Equal(0, Installation.Installer(jeu.Dossier, null).Code);
+            var fichier = jeu.Chemin("winhttp.dll");
+            var temoin = jeu.Chemin("BepInEx/quiz-des-taches.txt");
+            var dll = jeu.Chemin("BepInEx/plugins/AmongQuiz.dll");
+            byte[] avantTemoin = File.ReadAllBytes(temoin), avantDll = File.ReadAllBytes(dll);
+            System.Windows.Forms.MessageBox.AvantReponse = () => File.WriteAllText(fichier, "chargeur remplace");
+            Assert.Equal(2, Installation.Desinstaller(jeu.Dossier, null).Code);
+            Assert.Equal("chargeur remplace", File.ReadAllText(fichier));
+            Assert.Equal(avantTemoin, File.ReadAllBytes(temoin));
+            Assert.Equal(avantDll, File.ReadAllBytes(dll));
+        }
+
+        [Fact]
+        public void Le_flux_complet_preserve_un_fichier_connu_remplace_avant_son_controle_final()
+        {
+            using var jeu = new FauxJeu();
+            Assert.Equal(0, Installation.Installer(jeu.Dossier, null).Code);
+            var fichier = Path.GetFullPath(jeu.Chemin("winhttp.dll"));
+            var temoin = jeu.Chemin("BepInEx/quiz-des-taches.txt");
+            byte[] avant = File.ReadAllBytes(temoin);
+            int appels = 0;
+            Installation.AvantSuppressionVerifie = chemin =>
+            {
+                if (Path.GetFullPath(chemin) != fichier) return;
+                appels++;
+                File.WriteAllText(fichier, "chargeur remplace tard");
+            };
+            var erreur = Assert.Throws<IOException>(() => Installation.Desinstaller(jeu.Dossier, null));
+            Installation.AvantSuppressionVerifie = null;
+            Assert.Equal(1, appels);
+            Assert.Contains("Un fichier a changé", erreur.Message);
+            Assert.Equal("chargeur remplace tard", File.ReadAllText(fichier));
+            Assert.Equal(avant, File.ReadAllBytes(temoin));
+        }
+
+        [Fact]
+        public void Le_flux_complet_necrase_pas_un_temoin_recree_apres_sa_suppression()
+        {
+            using var jeu = new FauxJeu();
+            Assert.Equal(0, Installation.Installer(jeu.Dossier, null).Code);
+            var temoin = jeu.Chemin("BepInEx/quiz-des-taches.txt");
+            int appels = 0;
+            QuizDesTaches.Directory.Panne = c =>
+            {
+                if (c != jeu.Chemin("dotnet").Replace('\\', '/')) return false;
+                Assert.False(File.Exists(temoin));
+                appels++;
+                System.IO.Directory.CreateDirectory(Path.GetDirectoryName(temoin));
+                File.WriteAllText(temoin, "temoin autre outil");
+                return true;
+            };
+            var erreur = Assert.Throws<IOException>(() => Installation.Desinstaller(jeu.Dossier, null));
+            QuizDesTaches.Directory.Panne = null;
+            Assert.Equal(1, appels);
+            Assert.Contains("panne provoquée", erreur.Message);
+            Assert.Equal("temoin autre outil", File.ReadAllText(temoin));
+        }
+
+        [WindowsRetraitFact]
+        public void Une_jonction_ntfs_vers_un_dossier_exterieur_bloque_le_retrait()
+        {
+            using var jeu = new FauxJeu();
+            using var exterieur = new FauxJeu();
+            Assert.Equal(0, Installation.Installer(jeu.Dossier, null).Code);
+            string lien = jeu.Chemin("BepInEx/core/jonction"), cible = exterieur.Dossier;
+            string fichier = exterieur.Chemin("tiers.txt");
+            File.WriteAllText(fichier, "hors du jeu");
+            // Deux dossiers fictifs générés par FauxJeu ; ne pas passer de chemin non sûr à cmd.
+            foreach (string chemin in new[] { lien, cible })
+                Assert.DoesNotContain(chemin, c => "%!\"&|<>^".Contains(c));
+            var lancement = new ProcessStartInfo(Path.Combine(System.Environment.SystemDirectory, "cmd.exe")) {
+                UseShellExecute = false, CreateNoWindow = true,
+                RedirectStandardOutput = true, RedirectStandardError = true
+            };
+            foreach (string arg in new[] { "/d", "/v:off", "/c", "mklink", "/J", lien, cible })
+                lancement.ArgumentList.Add(arg);
+            try
+            {
+                using (var proc = Process.Start(lancement))
+                {
+                    Assert.NotNull(proc);
+                    if (!proc.WaitForExit(5000))
+                    {
+                        proc.Kill();
+                        proc.WaitForExit(2000);
+                        throw new IOException("Création de la jonction fictive expirée.");
+                    }
+                    Assert.Equal(0, proc.ExitCode);
+                }
+                Assert.True((File.GetAttributes(lien) & FileAttributes.ReparsePoint) != 0);
+                Assert.Equal(2, Installation.Desinstaller(jeu.Dossier, null).Code);
+                Assert.Equal("hors du jeu", File.ReadAllText(fichier));
+                Assert.True(jeu.Existe("BepInEx/plugins/AmongQuiz.dll"));
+            }
+            finally
+            {
+                if (System.IO.Directory.Exists(lien)) System.IO.Directory.Delete(lien, false);
+            }
+        }
+
+        [Fact]
         public void Un_fichier_arrive_pendant_le_retrait_ne_peut_pas_etre_efface_par_le_dossier()
         {
             using var jeu = new FauxJeu();
@@ -125,7 +238,7 @@ namespace AmongQuiz.Tests
             string fichier = jeu.Chemin("dotnet/tiers.txt");
             QuizDesTaches.Directory.Panne = c =>
             {
-                if (c != jeu.Chemin("dotnet")) return false;
+                if (c != jeu.Chemin("dotnet").Replace('\\', '/')) return false;
                 File.WriteAllText(fichier, "tiers arrive");
                 return false;
             };
