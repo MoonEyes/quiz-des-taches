@@ -513,8 +513,15 @@ namespace QuizDesTaches
 
         // La vérification est répétée immédiatement avant chaque suppression, pas seulement au début.
         // On ne prétend pas faire un compare-and-delete atomique face à une modification hostile.
+#if TESTS
+        // Injection de dérive dans les dossiers fictifs, absente de l'installateur distribué.
+        internal static Action<string> AvantSuppressionVerifie;
+#endif
         internal static void SupprimerVerifie(string fichier, string empreinte)
         {
+#if TESTS
+            if (AvantSuppressionVerifie != null) AvantSuppressionVerifie(fichier);
+#endif
             if (!string.Equals(EmpreinteRetrait(fichier), empreinte, StringComparison.Ordinal))
                 throw new IOException("Un fichier a changé : retrait arrêté.");
             if (empreinte != null) File.Delete(fichier);
