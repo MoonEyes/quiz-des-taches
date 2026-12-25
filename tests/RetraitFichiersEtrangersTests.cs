@@ -194,7 +194,8 @@ namespace AmongQuiz.Tests
             using var jeu = new FauxJeu();
             using var exterieur = new FauxJeu();
             Assert.Equal(0, Installation.Installer(jeu.Dossier, null).Code);
-            string lien = jeu.Chemin("BepInEx/core/jonction"), cible = exterieur.Dossier;
+            // mklink lit « / » comme une option : lui donner un chemin Windows normalisé.
+            string lien = Path.GetFullPath(jeu.Chemin("BepInEx/core/jonction")), cible = exterieur.Dossier;
             string fichier = exterieur.Chemin("tiers.txt");
             File.WriteAllText(fichier, "hors du jeu");
             // Deux dossiers fictifs générés par FauxJeu ; ne pas passer de chemin non sûr à cmd.
