@@ -153,11 +153,11 @@ namespace AmongQuiz.Tests
                 if (Path.GetFullPath(c) == reglage) File.WriteAllText(reglage, "change");
             };
 
-            var r = Installation.Desinstaller(jeu.Dossier, null);
+            string message = Actions.Executer(false, jeu.Dossier, new Fenetre(), false, out int code);
 
-            Assert.Equal(2, r.Code);
-            Assert.Contains("Retiré : AmongQuiz.dll", r.Message);
-            Assert.Contains("fr.amongquiz.cfg", r.Message.Substring(r.Message.IndexOf("Reste : ")));
+            Assert.Equal(2, code);
+            Assert.Contains("Retiré : AmongQuiz.dll", message);
+            Assert.Contains("fr.amongquiz.cfg", message.Substring(message.IndexOf("Reste : ")));
             Assert.True(jeu.Existe("winhttp.dll"));
         }
 

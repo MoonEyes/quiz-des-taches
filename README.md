@@ -14,7 +14,7 @@ Quand tu ouvres une tâche, une question de culture générale s'affiche à la p
 4. Clique sur **Installer**.
 5. Lance Among Us depuis Steam. Le premier lancement prend 1 à 2 minutes : c'est normal.
 
-**Désinstaller** : relance l'installateur et clique sur **Désinstaller**. Le jeu redevient comme à l'origine (si d'autres mods utilisent BepInEx, seul ce mod est retiré).
+**Désinstaller** : relance l'installateur et clique sur **Désinstaller**. Si cet installateur a posé BepInEx, il est retiré avec ce qu'il a créé lui-même au lancement du jeu (journaux, cache, `interop`, `unity-libs`), et le jeu redevient comme à l'origine. Si d'autres fichiers ont été ajoutés dans ses dossiers (autre mod, fichier personnel) ou si ses fichiers ont changé, seul ce mod est retiré et BepInEx reste.
 
 **Mettre à jour** : si une version stable plus récente est disponible, le bouton **Voir la mise à jour** ouvre sa page GitHub officielle. Télécharge puis lance le nouvel installateur. La vérification est facultative et ne bloque pas l'installation hors ligne.
 

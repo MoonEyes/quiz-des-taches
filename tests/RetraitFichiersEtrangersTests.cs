@@ -76,9 +76,9 @@ namespace AmongQuiz.Tests
             using var jeu = new FauxJeu();
             Assert.Equal(0, Installation.Installer(jeu.Dossier, null).Code);
             var fichier = jeu.Chemin("winhttp.dll");
-            var empreinte = Installation.EmpreinteRetrait(fichier);
+            var empreinte = Installation.EmpreinteRetrait(jeu.Dossier, fichier);
             File.WriteAllText(fichier, "nouveau chargeur");
-            Assert.Throws<IOException>(() => Installation.SupprimerVerifie(fichier, empreinte));
+            Assert.Throws<IOException>(() => Installation.SupprimerVerifie(jeu.Dossier, fichier, empreinte));
             Assert.Equal("nouveau chargeur", File.ReadAllText(fichier));
         }
 
@@ -89,7 +89,7 @@ namespace AmongQuiz.Tests
             var fichier = jeu.Chemin("BepInEx/quiz-des-taches.txt");
             System.IO.Directory.CreateDirectory(Path.GetDirectoryName(fichier));
             File.WriteAllText(fichier, "nouveau temoin");
-            Assert.False(Installation.RetablirTemoinAbsent(fichier, new byte[] { 1, 2, 3 }));
+            Assert.False(Installation.RetablirTemoinAbsent(jeu.Dossier, fichier, new byte[] { 1, 2, 3 }));
             Assert.Equal("nouveau temoin", File.ReadAllText(fichier));
         }
 
@@ -98,9 +98,9 @@ namespace AmongQuiz.Tests
         {
             using var jeu = new FauxJeu();
             var fichier = jeu.Chemin("winhttp.dll");
-            Assert.Null(Installation.EmpreinteRetrait(fichier));
+            Assert.Null(Installation.EmpreinteRetrait(jeu.Dossier, fichier));
             File.WriteAllText(fichier, "nouveau");
-            Assert.Throws<IOException>(() => Installation.SupprimerVerifie(fichier, null));
+            Assert.Throws<IOException>(() => Installation.SupprimerVerifie(jeu.Dossier, fichier, null));
             Assert.Equal("nouveau", File.ReadAllText(fichier));
         }
 
