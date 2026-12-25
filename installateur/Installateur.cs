@@ -369,8 +369,6 @@ namespace QuizDesTaches
         // Ce que l'archive BepInEx pose à la racine du jeu : seuls ces noms sont retirés à la désinstallation.
         static readonly string[] FichiersBepInEx = { "winhttp.dll", "doorstop_config.ini", ".doorstop_version", "changelog.txt" };
         static readonly string[] DossiersBepInEx = { "BepInEx", "dotnet" };
-        // Fichiers que BepInEx et notre mod créent eux-mêmes : tout autre fichier dans ces dossiers = un autre mod.
-        static readonly string[] ConfigsConnues = { "BepInEx.cfg", "fr.amongquiz.cfg" };
 
         public static bool EstInstalle(string dossier)
         {
@@ -391,20 +389,113 @@ namespace QuizDesTaches
             return liste;
         }
 
-        // D'autres mods utilisent BepInEx : un plugin, un patcher ou une config qui ne sont pas les nôtres.
-        static bool AutresModsPresents(string dossier)
+        // Un retrait ne suit aucun point de réanalyse, même sur un chemin parent.
+        // Cette vérification protège l'usage normal, pas un remplacement concurrent hostile.
+        static bool SansReanalyse(string chemin)
         {
-            string plugins = Path.Combine(dossier, @"BepInEx/plugins");
-            if (Directory.Exists(plugins))
-                foreach (var f in Directory.GetFiles(plugins, "*", SearchOption.AllDirectories))
-                    if (!string.Equals(Path.GetFileName(f), "AmongQuiz.dll", StringComparison.OrdinalIgnoreCase)) return true;
-            string patchers = Path.Combine(dossier, @"BepInEx/patchers");
-            if (Directory.Exists(patchers) && Directory.GetFiles(patchers, "*", SearchOption.AllDirectories).Length > 0) return true;
-            string config = Path.Combine(dossier, @"BepInEx/config");
-            if (Directory.Exists(config))
-                foreach (var f in Directory.GetFiles(config, "*", SearchOption.AllDirectories))
-                    if (Array.IndexOf(ConfigsConnues, Path.GetFileName(f)) < 0) return true;
-            return false;
+            for (string p = Path.GetFullPath(chemin); p != null; p = Path.GetDirectoryName(p))
+            {
+                try
+                {
+                    if ((File.GetAttributes(p) & FileAttributes.ReparsePoint) != 0) return false;
+                }
+                catch (FileNotFoundException) { }
+                catch (DirectoryNotFoundException) { }
+            }
+            return true;
+        }
+
+        sealed class PlanRetrait
+        {
+            public bool Inconnu;
+            public readonly List<string> Fichiers = new List<string>();
+            public readonly List<string> Dossiers = new List<string>();
+        }
+
+        // Les chemins de l'archive et leurs parents, et les éléments posés par le mod.
+        // Un fichier produit au lancement du chargeur n'est pas une preuve d'appartenance.
+        // Dans le doute, conserver le chargeur entier.
+        static PlanRetrait ExaminerRetrait(string dossier)
+        {
+            string racine = Path.GetFullPath(dossier).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (string.IsNullOrEmpty(racine) || racine == Path.GetPathRoot(Path.GetFullPath(dossier)).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                || !SansReanalyse(racine)) return null;
+            var fichiers = new HashSet<string>(StringComparer.Ordinal);
+            var dossiers = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var d in DossiersBepInEx) dossiers.Add(Path.Combine(racine, d));
+
+            Action<string, bool> ajouter = (relatif, estDossier) =>
+            {
+                string chemin = Path.GetFullPath(Path.Combine(racine, relatif)).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                string prefixe = racine.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                if (!chemin.StartsWith(prefixe, StringComparison.Ordinal)) throw new IOException("Chemin d'archive inattendu.");
+                if (estDossier) dossiers.Add(chemin);
+                else fichiers.Add(chemin);
+                for (string p = Path.GetDirectoryName(chemin); p != racine; p = Path.GetDirectoryName(p))
+                    dossiers.Add(p);
+            };
+            using (var flux = Ressource("bepinex.zip"))
+            using (var archive = new ZipArchive(flux, ZipArchiveMode.Read))
+                foreach (var entree in archive.Entries)
+                    ajouter(entree.FullName, string.IsNullOrEmpty(entree.Name));
+            foreach (var f in new[] { Dll, Config, Temoin, @"BepInEx/LICENCE-BepInEx.txt" })
+                ajouter(f, false);
+            foreach (var d in new[] { @"BepInEx/plugins", @"BepInEx/config", @"BepInEx/patchers" })
+                ajouter(d, true);
+
+            var plan = new PlanRetrait();
+            var aExaminer = new Stack<string>();
+            // Les autres éléments du dossier du jeu ne sont jamais examinés ni retirés.
+            foreach (var p in System.IO.Directory.GetFileSystemEntries(racine))
+            {
+                string nom = Path.GetFileName(p);
+                if (Array.Exists(FichiersBepInEx, f => string.Equals(f, nom, StringComparison.OrdinalIgnoreCase))
+                    || Array.Exists(DossiersBepInEx, d => string.Equals(d, nom, StringComparison.OrdinalIgnoreCase)))
+                    aExaminer.Push(p);
+            }
+            while (aExaminer.Count > 0)
+            {
+                string p = aExaminer.Pop();
+                if (!SansReanalyse(p)) return null;
+                bool estDossier = (File.GetAttributes(p) & FileAttributes.Directory) != 0;
+                if (estDossier)
+                {
+                    if (!dossiers.Contains(p)) { plan.Inconnu = true; continue; }
+                    plan.Dossiers.Add(p);
+                    foreach (var enfant in System.IO.Directory.GetFileSystemEntries(p))
+                        aExaminer.Push(enfant);
+                }
+                else
+                {
+                    if (!fichiers.Contains(p)) { plan.Inconnu = true; continue; }
+                    plan.Fichiers.Add(p);
+                }
+            }
+            // Les dossiers sont retirés du plus profond au moins profond, uniquement vides.
+            plan.Dossiers.Sort((a, b) => b.Length.CompareTo(a.Length));
+            return plan;
+        }
+
+        static bool LicenceEncoreLaNotre(string dossier, bool poseCoupee)
+        {
+            string chemin = Path.Combine(dossier, @"BepInEx/LICENCE-BepInEx.txt");
+            if (!File.Exists(chemin)) return true;
+            using (var flux = Ressource("LICENCE-BepInEx.txt"))
+            using (var tampon = new MemoryStream())
+            {
+                flux.CopyTo(tampon);
+                byte[] notre = tampon.ToArray(), present = File.ReadAllBytes(chemin);
+                if (present.Length > notre.Length || (!poseCoupee && present.Length != notre.Length)) return false;
+                for (int i = 0; i < present.Length; i++)
+                    if (present[i] != notre[i]) return false;
+                return true;
+            }
+        }
+
+        static void SupprimerSansReanalyse(string fichier)
+        {
+            if (!SansReanalyse(fichier)) throw new IOException("Point de réanalyse : retrait arrêté.");
+            Supprimer(fichier);
         }
 
         static bool TemoinDitOui(string dossier)
@@ -529,53 +620,80 @@ namespace QuizDesTaches
 
         public static Resultat Desinstaller(string dossier, IWin32Window owner)
         {
+            dossier = Path.GetFullPath(dossier);
+            var plan = ExaminerRetrait(dossier);
+            if (plan == null) return new Resultat("Retrait refusé : un point de réanalyse a été trouvé. Rien n'a été touché.", 2);
+            // Même en conservant le chargeur, ne jamais suivre un lien vers le mod, sa config ou le témoin.
+            foreach (var f in new[] { Dll, Config, Temoin })
+                if (!SansReanalyse(Path.Combine(dossier, f))) return new Resultat("Retrait refusé : chemin lié.", 2);
+
             bool temoinDitOui = TemoinDitOui(dossier);
             if (!EstInstalle(dossier) && !temoinDitOui) return new Resultat("Le mod n'est pas installé dans ce dossier.", 1);
 
-            // Le témoin ne suffit pas : un autre outil a pu poser son BepInEx depuis.
-            bool bepinexParNous = temoinDitOui && BepInExEncoreLeNotre(dossier, PoseInterrompue(dossier));
-            bool autresMods = bepinexParNous && AutresModsPresents(dossier);
-            bool retirerBepInEx = bepinexParNous && !autresMods;
+            // Le témoin ne suffit pas : les chemins et les octets doivent encore être les nôtres.
+            bool poseCoupee = PoseInterrompue(dossier);
+            bool autresMods = temoinDitOui && plan.Inconnu;
+            bool retirerBepInEx = temoinDitOui && !plan.Inconnu
+                && BepInExEncoreLeNotre(dossier, poseCoupee) && LicenceEncoreLaNotre(dossier, poseCoupee);
 
             string quoi = retirerBepInEx
                 ? "Le mod et BepInEx (posé par cet installateur) vont être retirés : le jeu redevient comme à l'origine."
                 : autresMods
-                    ? "Le mod va être retiré. BepInEx est gardé : d'autres mods l'utilisent."
+                    ? "Le mod va être retiré. BepInEx est gardé : des éléments non identifiés sont présents."
                     : temoinDitOui
-                        ? "Le mod va être retiré. BepInEx reste en place : un autre outil l'a changé."
+                        ? "Le mod va être retiré. BepInEx reste en place : ses fichiers ont changé."
                         : "Le mod va être retiré. BepInEx reste en place : il n'a pas été posé par cet installateur.";
             if (MessageBox.Show(owner, quoi + "\n\nContinuer ?", "Désinstaller", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
                 return new Resultat("Désinstallation annulée.", 1);
 
-            string temoin = Path.Combine(dossier, Temoin);
-            string contenuDuTemoin = bepinexParNous ? File.ReadAllText(temoin) : null;
+            // La boîte de confirmation peut rester ouverte : recontrôler avant la première écriture.
+            plan = ExaminerRetrait(dossier);
+            if (plan == null) return new Resultat("Retrait refusé : chemin lié. Rien n'a été touché.", 2);
+            foreach (var f in new[] { Dll, Config, Temoin })
+                if (!SansReanalyse(Path.Combine(dossier, f))) return new Resultat("Retrait refusé : chemin lié.", 2);
+            if (retirerBepInEx && (plan.Inconnu || !TemoinDitOui(dossier)
+                || PoseInterrompue(dossier) != poseCoupee
+                || !BepInExEncoreLeNotre(dossier, poseCoupee) || !LicenceEncoreLaNotre(dossier, poseCoupee)))
+                return new Resultat("Retrait refusé : le chargeur a changé. Relance la désinstallation.", 2);
 
-            Supprimer(Path.Combine(dossier, Dll));
-            Supprimer(Path.Combine(dossier, Config));
-            Supprimer(temoin);
+            string temoin = Path.Combine(dossier, Temoin);
+            string contenuDuTemoin = retirerBepInEx ? File.ReadAllText(temoin) : null;
+
+            SupprimerSansReanalyse(Path.Combine(dossier, Dll));
+            SupprimerSansReanalyse(Path.Combine(dossier, Config));
+            SupprimerSansReanalyse(temoin);
 
             if (retirerBepInEx)
             {
                 try
                 {
-                    foreach (var f in FichiersBepInEx) Supprimer(Path.Combine(dossier, f));
-                    foreach (var d in DossiersBepInEx)
+                    foreach (var fichier in plan.Fichiers)
                     {
-                        string chemin = Path.Combine(dossier, d);
-                        if (Directory.Exists(chemin)) Directory.Delete(chemin, true);
+                        if (fichier == Path.GetFullPath(Path.Combine(dossier, Dll))
+                            || fichier == Path.GetFullPath(Path.Combine(dossier, Config))
+                            || fichier == Path.GetFullPath(Path.Combine(dossier, Temoin))) continue;
+                        SupprimerSansReanalyse(fichier);
+                    }
+                    foreach (var chemin in plan.Dossiers)
+                    {
+                        if (!SansReanalyse(chemin)) throw new IOException("Point de réanalyse : retrait arrêté.");
+                        if (Directory.Exists(chemin)) Directory.Delete(chemin, false);
                     }
                 }
                 catch (Exception)
                 {
                     // Un fichier bloqué : remettre le témoin, sinon « Désinstaller » ne pourrait plus finir.
-                    Directory.CreateDirectory(Path.Combine(dossier, "BepInEx"));
-                    File.WriteAllText(temoin, contenuDuTemoin);
+                    if (SansReanalyse(temoin))
+                    {
+                        Directory.CreateDirectory(Path.Combine(dossier, "BepInEx"));
+                        File.WriteAllText(temoin, contenuDuTemoin);
+                    }
                     throw;
                 }
                 return new Resultat("Désinstallé : le mod et BepInEx sont retirés, le jeu est comme à l'origine.", 0);
             }
             return new Resultat(autresMods
-                ? "Désinstallé : le mod est retiré. BepInEx est gardé pour tes autres mods."
+                ? "Désinstallé : le mod est retiré. BepInEx est gardé avec les éléments non identifiés."
                 : "Désinstallé : le mod est retiré (BepInEx est resté en place).", 0);
         }
 
