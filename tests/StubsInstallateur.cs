@@ -10,7 +10,14 @@ namespace System.Windows.Forms
     public enum MessageBoxIcon { Information, Question, Warning }
     public static class MessageBox
     {
-        public static DialogResult Show(IWin32Window o, string t, string c, MessageBoxButtons b, MessageBoxIcon i) { return DialogResult.Yes; }
+        public static Action AvantReponse;
+        public static DialogResult Show(IWin32Window o, string t, string c, MessageBoxButtons b, MessageBoxIcon i)
+        {
+            var action = AvantReponse;
+            AvantReponse = null;
+            if (action != null) action();
+            return DialogResult.Yes;
+        }
         public static DialogResult Show(string t, string c, MessageBoxButtons b, MessageBoxIcon i) { return DialogResult.OK; }
     }
 }
@@ -44,6 +51,8 @@ namespace AmongQuiz.Tests
         public void Dispose()
         {
             QuizDesTaches.Directory.Panne = null;
+            System.Windows.Forms.MessageBox.AvantReponse = null;
+            QuizDesTaches.Installation.AvantSuppressionVerifie = null;
             System.IO.Directory.Delete(Dossier, true);
         }
     }
