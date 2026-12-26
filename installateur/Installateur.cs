@@ -814,7 +814,9 @@ namespace QuizDesTaches
                 }
                 string suite = retirerBepInEx && !File.Exists(temoin)
                     ? "Le témoin n'a pas pu être remis : supprime le reste à la main."
-                    : "Ferme Steam, puis relance « Désinstaller ».";
+                    : !temoinDitOui && !EstInstalle(dossier)
+                        ? "Le fichier du mod n'est plus présent. L'installateur ne pourra pas reprendre le retrait : vérifie les éléments restants indiqués ci-dessus."
+                        : "Ferme Steam, puis relance « Désinstaller ».";
                 // Toujours une IOException, comme avant ; « annonce » : ce texte est à montrer au joueur.
                 var interrompu = new IOException("Désinstallation interrompue : " + e.Message
                     + "\n" + Bilan(dossier, prevus) + "\n" + suite, e);
