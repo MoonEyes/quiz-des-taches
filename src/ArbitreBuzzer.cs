@@ -8,7 +8,8 @@ public enum ResultatBuzz
     Gagne,          // premier buzz de la manche : verrou posé à son nom
     Verrouille,     // un autre joueur détient déjà le verrou
     DejaPasse,      // ce joueur a déjà eu son tour sur cette manche
-    MancheInconnue  // aucune manche en cours, ou numéro périmé
+    MancheInconnue, // aucune manche en cours, ou numéro périmé
+    JoueurInvalide // identité absente ou blanche, pas un refus d'authentification
 }
 
 // Arbitre du buzzer, tenu par l'hôte. Classe pure : aucune dépendance au jeu ni à Unity,
@@ -78,7 +79,7 @@ public sealed class ArbitreBuzzer
             if (encoreVerrouille) return (true, true, false, $"{gagnantNom} a buzzé");
 
             // À l'échéance, le dernier gagnant compte comme déjà passé sans modifier l'arbitre.
-            bool peutBuzzer = !string.IsNullOrEmpty(joueurId)
+            bool peutBuzzer = !string.IsNullOrWhiteSpace(joueurId)
                 && joueurId != gagnantId && !dejaPasses.Contains(joueurId);
             return (true, false, peutBuzzer, null);
         }
@@ -111,6 +112,9 @@ public sealed class ArbitreBuzzer
     // Met un buzz dans la file, dans l'ordre de réception. Rien n'est décidé avant Traiter().
     public void Recevoir(string joueurId, string nom, int manche)
     {
+        // Sans identité, une demande ne peut pas obtenir ni libérer un verrou.
+        // Le futur transport doit toujours authentifier l'identité valide.
+        if (string.IsNullOrWhiteSpace(joueurId)) return;
         lock (verrou)
             file.Enqueue(new BuzzRecu { JoueurId = joueurId, Nom = nom, Manche = manche });
     }
@@ -134,6 +138,8 @@ public sealed class ArbitreBuzzer
     // Raccourci : reçoit un buzz et le traite aussitôt.
     public ResultatBuzz Buzz(string joueurId, string nom, int manche)
     {
+        // Ne pas vider la file ni consommer une échéance pour ce buzz invalide.
+        if (string.IsNullOrWhiteSpace(joueurId)) return ResultatBuzz.JoueurInvalide;
         lock (verrou)
         {
             Recevoir(joueurId, nom, manche);
