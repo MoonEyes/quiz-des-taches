@@ -163,6 +163,14 @@ public sealed class ArbitreBuzzer
         lock (verrou)
         {
             Expirer();
+            // Un buzz reçu avant le départ mais encore en file n'a plus de joueur à servir.
+            // Replacer seulement les autres buzz, dans le même ordre de réception.
+            int nombre = file.Count;
+            for (int i = 0; i < nombre; i++)
+            {
+                BuzzRecu b = file.Dequeue();
+                if (b.JoueurId != joueurId) file.Enqueue(b);
+            }
             if (gagnantId == null || gagnantId != joueurId) return false;
             Liberer();
             return true;

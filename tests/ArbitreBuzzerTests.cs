@@ -142,4 +142,62 @@ public class ArbitreBuzzerTests
         var a = new ArbitreBuzzer(() => maintenant);
         Assert.Equal(ResultatBuzz.MancheInconnue, a.Buzz("A", "Alice", 0));
     }
+
+    [Fact]
+    public void JoueurPartiAvantTraitement_UnAutreBuzzGagne()
+    {
+        var a = Nouveau();
+        a.Recevoir("A", "Alice", 1);
+        a.Recevoir("B", "Bob", 1);
+        Assert.False(a.JoueurParti("A")); // aucun verrou n'a dû être levé
+        var r = a.Traiter();
+        Assert.Single(r);
+        Assert.Equal(("B", ResultatBuzz.Gagne), r[0]);
+        Assert.Equal("B", a.GagnantId);
+    }
+
+    [Fact]
+    public void JoueurPartiEnAttente_TousSesBuzzSontRetiresSansChangerOrdre()
+    {
+        var a = Nouveau();
+        a.Buzz("A", "Alice", 1);
+        a.Recevoir("B", "Bob", 1);
+        a.Recevoir("C", "Camille", 1);
+        a.Recevoir("B", "Bob", 1);
+        a.Recevoir("D", "Denis", 1);
+        Assert.False(a.JoueurParti("B"));
+        Assert.Equal("A", a.GagnantId);
+        Assert.True(a.Repondre("A", 1));
+        var r = a.Traiter();
+        Assert.Equal(2, r.Count);
+        Assert.Equal(("C", ResultatBuzz.Gagne), r[0]);
+        Assert.Equal(("D", ResultatBuzz.Verrouille), r[1]);
+    }
+
+    [Fact]
+    public void GagnantParti_SesBuzzEnAttenteSontRetiresEtLeVerrouTombe()
+    {
+        var a = Nouveau();
+        a.Buzz("A", "Alice", 1);
+        a.Recevoir("A", "Alice", 1);
+        a.Recevoir("B", "Bob", 1);
+        Assert.True(a.JoueurParti("A")); // retour historique : le gagnant a perdu le verrou
+        Assert.False(a.EstVerrouille);
+        var r = a.Traiter();
+        Assert.Single(r);
+        Assert.Equal(("B", ResultatBuzz.Gagne), r[0]);
+    }
+
+    [Fact]
+    public void DepartSansBuzzNeChangePasLOrdreEtNeFermePasLaManche()
+    {
+        var a = Nouveau();
+        a.Recevoir("A", "Alice", 1);
+        a.Recevoir("B", "Bob", 1);
+        Assert.False(a.JoueurParti("C"));
+        var r = a.Traiter();
+        Assert.Equal(2, r.Count);
+        Assert.Equal(("A", ResultatBuzz.Gagne), r[0]);
+        Assert.Equal(("B", ResultatBuzz.Verrouille), r[1]);
+    }
 }
