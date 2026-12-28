@@ -45,6 +45,7 @@ namespace AmongQuiz.Tests
             {
                 Assert.DoesNotContain("relance « Désinstaller »", erreur.Message);
                 Assert.Contains("« Installer », puis « Désinstaller »", erreur.Message);
+                Assert.DoesNotContain("BepInEx", erreur.Message.Substring(erreur.Message.IndexOf("Reste :")));
                 Assert.Equal(1, Installation.Desinstaller(jeu.Dossier, null).Code);
                 Assert.True(jeu.Existe("BepInEx/config/fr.amongquiz.cfg"));
             }
@@ -68,7 +69,9 @@ namespace AmongQuiz.Tests
             Installation.AvantSuppressionVerifie = null;
             Assert.True(File.Exists(temoin));
             Assert.DoesNotContain("Reste : aucun fichier", erreur.Message);
-            Assert.Contains("quiz-des-taches.txt", erreur.Message.Substring(erreur.Message.IndexOf("Reste :")));
+            string reste = erreur.Message.Substring(erreur.Message.IndexOf("Reste :"));
+            Assert.Contains("quiz-des-taches.txt", reste);
+            Assert.DoesNotContain("BepInEx", reste); // dossier partagé : ne jamais le donner à supprimer
         }
     }
 }

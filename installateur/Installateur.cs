@@ -701,7 +701,8 @@ namespace QuizDesTaches
                 string relatif = Relatif(dossier.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar), fichier);
                 string nom = Path.GetFileName(fichier);
                 if (!string.Equals(nom, Path.GetFileName(Dll), StringComparison.OrdinalIgnoreCase)
-                    && !string.Equals(nom, Path.GetFileName(Config), StringComparison.OrdinalIgnoreCase))
+                    && !string.Equals(nom, Path.GetFileName(Config), StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(nom, Path.GetFileName(Temoin), StringComparison.OrdinalIgnoreCase))
                     nom = relatif.Split('/')[0];
                 var groupe = File.Exists(fichier) ? restes : partis;
                 int n;
