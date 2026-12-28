@@ -701,7 +701,8 @@ namespace QuizDesTaches
                 string relatif = Relatif(dossier.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar), fichier);
                 string nom = Path.GetFileName(fichier);
                 if (!string.Equals(nom, Path.GetFileName(Dll), StringComparison.OrdinalIgnoreCase)
-                    && !string.Equals(nom, Path.GetFileName(Config), StringComparison.OrdinalIgnoreCase))
+                    && !string.Equals(nom, Path.GetFileName(Config), StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(nom, Path.GetFileName(Temoin), StringComparison.OrdinalIgnoreCase))
                     nom = relatif.Split('/')[0];
                 var groupe = File.Exists(fichier) ? restes : partis;
                 int n;
@@ -779,7 +780,7 @@ namespace QuizDesTaches
 
             // Ce qui doit partir, pour annoncer honnêtement un retrait interrompu.
             var prevus = new List<string>();
-            for (int i = 0; i < fichiersMod.Length - 1; i++) // le témoin est remis : pas dans le bilan
+            for (int i = 0; i < fichiersMod.Length - (retirerBepInEx ? 1 : 0); i++) // témoin remis après une panne : pas dans le bilan
                 if (empreintesMod[i] != null) prevus.Add(fichiersMod[i]);
             if (retirerBepInEx)
                 foreach (var fichier in plan.Fichiers)
@@ -814,7 +815,9 @@ namespace QuizDesTaches
                 }
                 string suite = retirerBepInEx && !File.Exists(temoin)
                     ? "Le témoin n'a pas pu être remis : supprime le reste à la main."
-                    : "Ferme Steam, puis relance « Désinstaller ».";
+                    : !temoinDitOui && !EstInstalle(dossier)
+                        ? "Pour finir : ferme Steam, clique « Installer », puis « Désinstaller ». Si « Installer » refuse, supprime à la main les fichiers listés ci-dessus."
+                        : "Ferme Steam, puis relance « Désinstaller ».";
                 // Toujours une IOException, comme avant ; « annonce » : ce texte est à montrer au joueur.
                 var interrompu = new IOException("Désinstallation interrompue : " + e.Message
                     + "\n" + Bilan(dossier, prevus) + "\n" + suite, e);
