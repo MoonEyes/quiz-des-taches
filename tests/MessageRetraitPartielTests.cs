@@ -44,10 +44,31 @@ namespace AmongQuiz.Tests
             else
             {
                 Assert.DoesNotContain("relance « Désinstaller »", erreur.Message);
-                Assert.Contains("ne pourra pas reprendre le retrait", erreur.Message);
+                Assert.Contains("« Installer », puis « Désinstaller »", erreur.Message);
                 Assert.Equal(1, Installation.Desinstaller(jeu.Dossier, null).Code);
                 Assert.True(jeu.Existe("BepInEx/config/fr.amongquiz.cfg"));
             }
+        }
+
+        [Fact]
+        public void Le_bilan_nomme_le_temoin_reste_en_place()
+        {
+            using var jeu = new FauxJeu();
+            foreach (var d in new[] { "plugins", "config", "core" }) System.IO.Directory.CreateDirectory(jeu.Chemin("BepInEx/" + d));
+            File.WriteAllText(jeu.Chemin("winhttp.dll"), "chargeur fictif tiers");
+            File.WriteAllText(jeu.Chemin("BepInEx/core/tiers.txt"), "fictif tiers");
+            File.WriteAllText(jeu.Chemin("BepInEx/plugins/AmongQuiz.dll"), "mod fictif");
+            File.WriteAllText(jeu.Chemin("BepInEx/quiz-des-taches.txt"), "témoin fictif");
+            string temoin = Path.GetFullPath(jeu.Chemin("BepInEx/quiz-des-taches.txt"));
+            Installation.AvantSuppressionVerifie = chemin =>
+            {
+                if (Path.GetFullPath(chemin) == temoin) throw new IOException("blocage fictif");
+            };
+            var erreur = Assert.Throws<IOException>(() => Installation.Desinstaller(jeu.Dossier, null));
+            Installation.AvantSuppressionVerifie = null;
+            Assert.True(File.Exists(temoin));
+            Assert.DoesNotContain("Reste : aucun fichier", erreur.Message);
+            Assert.Contains("quiz-des-taches.txt", erreur.Message.Substring(erreur.Message.IndexOf("Reste :")));
         }
     }
 }
