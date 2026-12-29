@@ -67,6 +67,20 @@ public sealed class ArbitreBuzzer
         }
     }
 
+    // Le gagnant et la durée doivent décrire le même instant, même à la
+    // dernière milliseconde. Seul Tick ou une action consomme l'expiration.
+    public Etat InstantaneEtat()
+    {
+        lock (verrou)
+        {
+            if (!mancheOuverte) return null;
+            long restant = gagnantId == null ? 0 : finVerrouMs - horlogeMs();
+            return restant > 0
+                ? new Etat(mancheCourante, gagnantId, gagnantNom, true, restant)
+                : new Etat(mancheCourante, null, null, false, 0);
+        }
+    }
+
     // Projection atomique pour l'affichage : ne consomme pas la transition observée par Tick().
     public (bool Visible, bool Verrouille, bool BoutonActif, string Texte)
         EtatAffichage(bool actif, string joueurId)
